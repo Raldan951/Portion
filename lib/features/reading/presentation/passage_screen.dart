@@ -1,21 +1,24 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/models/bible_book.dart';
+import '../../../core/models/bible_bookmark.dart';
 import '../../../core/models/bible_verse.dart';
 import '../../../core/models/reading_plan.dart';
 import '../../../core/models/bible_translation.dart';
+import '../../../core/providers/bookmarks_provider.dart';
 import '../../../core/providers/journal_providers.dart';
 import '../../../core/providers/reading_providers.dart';
 import '../../../core/providers/translation_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../core/providers/tts_provider.dart';
+import '../../../core/services/bible_database_service.dart';
+import 'bookmark_painter.dart';
+import 'bookmark_strip.dart';
 
-/// Displays a single Bible passage inline with interactive verse selection.
-///
-/// Tap a verse number once to anchor a selection (the verse highlights).
-/// Tap a second verse number to extend the selection to a range.
-/// A Clip pill floats at the bottom — tapping it formats the selected verses
-/// and enqueues them in [clipQueueProvider], then pops back to [JournalPage].
-class PassageScreen extends StatelessWidget {
+// ── Passage screen ────────────────────────────────────────────────────────────
+
+class PassageScreen extends ConsumerStatefulWidget {
   final BibleReference reference;
   final BibleTranslation translation;
 
@@ -26,210 +29,316 @@ class PassageScreen extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFFBF8F2),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFFFBF8F2),
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Color(0xFF2C3A2A)),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        title: Text(
-          reference.display,
-          style: const TextStyle(
-            color: Color(0xFF2C3A2A),
-            fontWeight: FontWeight.w600,
-            fontSize: 20,
-          ),
-        ),
-      ),
-      body: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
-        child: _PassageBody(
-          reference: reference,
-          translation: translation,
-        ),
-      ),
-    );
-  }
+  ConsumerState<PassageScreen> createState() => _PassageScreenState();
 }
 
-class _PassageBody extends ConsumerWidget {
-  final BibleReference reference;
-  final BibleTranslation translation;
+class _PassageScreenState extends ConsumerState<PassageScreen> {
+  // Two-sliver buffer driven by CustomScrollView center key.
+  //
+  // _forwardEntries: anchor chapter onward — normal canonical order.
+  // _backwardEntries: chapters before anchor — stored in REVERSE canonical
+  //   order so index 0 is the item closest to the center sliver. This matches
+  //   Flutter's backward-sliver contract: item 0 is laid out immediately above
+  //   the center, higher indices extend further upward. When _loadHead() appends
+  //   new (reversed) entries, the content grows upward with zero scroll-offset
+  //   correction required.
+  List<_ListItem> _forwardEntries = [];
+  List<_ListItem> _backwardEntries = [];
 
-  const _PassageBody({required this.reference, required this.translation});
+  // Flat verse list in canonical Bible order — kept in sync for TTS + clip.
+  List<BibleVerse> _verses = [];
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (!translation.available) {
-      return _ComingSoon(translation: translation);
-    }
+  String _headBook = '';
+  int _headChapter = 0;
+  String _tailBook = '';
+  int _tailChapter = 0;
 
-    final end = reference.chapterEnd ?? reference.chapter;
-    final chapterAsync = ref.watch(
-      chapterProvider((translation, reference.book, reference.chapter, end)),
-    );
+  bool _loadingHead = false;
+  bool _loadingTail = false;
+  bool _initialLoading = true;
+  String? _error;
 
-    return chapterAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(
-        child: Text(
-          'Could not load passage.\n$e',
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: Colors.grey),
-        ),
-      ),
-      data: (verses) {
-        if (verses.isEmpty) {
-          return const Center(
-            child: Text(
-              'No text found for this passage.',
-              style: TextStyle(color: Colors.grey),
-            ),
-          );
-        }
-        return _InteractiveVerseText(verses: verses, reference: reference);
-      },
-    );
-  }
-}
+  // Current visible position — drives AppBar title + BookmarkStrip
+  late String _visibleBook;
+  late int _visibleChapter;
+  int _visibleVerse = 1;
 
-// ── Interactive verse text ────────────────────────────────────────────────────
+  // Clip selection — null means nothing selected
+  ({String book, int chapter, int verse})? _anchor;
+  ({String book, int chapter, int verse})? _end;
 
-/// Renders verses with tappable verse numbers for selection and clipping.
-///
-/// Selection model:
-///   • First tap on a verse number → that verse becomes the anchor (highlighted).
-///   • Tap on any other verse number → range from anchor to that verse fills in.
-///   • Tap the anchor verse again (no end selected) → deselects everything.
-///   • Subsequent taps adjust the end of the range.
-///
-/// A Clip pill animates in at the bottom while any selection is active.
-/// Tapping it formats the selected text, enqueues it via [clipQueueProvider],
-/// then pops back to the calling screen (typically [JournalPage]).
-class _InteractiveVerseText extends ConsumerStatefulWidget {
-  final List<BibleVerse> verses;
-  final BibleReference reference;
-
-  const _InteractiveVerseText({
-    required this.verses,
-    required this.reference,
-  });
-
-  @override
-  ConsumerState<_InteractiveVerseText> createState() =>
-      _InteractiveVerseTextState();
-}
-
-class _InteractiveVerseTextState
-    extends ConsumerState<_InteractiveVerseText> {
-  // Selection — null means nothing selected
-  ({int chapter, int verse})? _anchor;
-  ({int chapter, int verse})? _end;
-
+  // TTS
   bool _readAloudActive = false;
+  late TtsNotifier _ttsNotifier;
+  List<BibleVerse>? _ttsSnapshot;
 
-  // Cached so dispose() can call stop() without relying on ref validity
-  late final TtsNotifier _ttsNotifier;
+  late final ScrollController _scrollController;
+
+  // Center key: the forward SliverPadding is the CustomScrollView center.
+  // Slivers before it grow upward; slivers at/after it grow downward.
+  final GlobalKey _centerSliverKey = GlobalKey();
+
+  // GlobalKey per chapter heading — used for AppBar title + bookmark jump
+  final Map<String, GlobalKey> _chapterHeadingKeys = {};
 
   @override
   void initState() {
     super.initState();
     _ttsNotifier = ref.read(ttsProvider.notifier);
+    _scrollController = ScrollController();
+    _scrollController.addListener(_onScroll);
+    _visibleBook = widget.reference.book;
+    _visibleChapter = widget.reference.chapter;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _initialLoad());
   }
 
   @override
   void dispose() {
     _ttsNotifier.stop();
+    _scrollController.dispose();
     super.dispose();
   }
 
-  // Sort key that makes cross-chapter comparisons trivial (max 999 verses/chapter)
-  static int _key(int chapter, int verse) => chapter * 1000 + verse;
+  // ── Buffer management ───────────────────────────────────────────────────────
 
-  bool _isSelected(int chapter, int verse) {
+  Future<void> _initialLoad() async {
+    try {
+      final service = ref.read(bibleDatabaseServiceProvider);
+      final anchorBook = widget.reference.book;
+      final anchorChapter = widget.reference.chapter;
+      final prev = BibleDatabaseService.prevChapter(anchorBook, anchorChapter);
+
+      // Fetch anchor + one chapter behind in parallel so backward scrolling
+      // has buffer before the 1200px trigger fires.
+      final results = await Future.wait([
+        service.getChapter(widget.translation, anchorBook, anchorChapter),
+        if (prev != null)
+          service.getChapter(widget.translation, prev.book, prev.chapter),
+      ]);
+      if (!mounted) return;
+
+      final anchorVerses = results[0];
+      final prevVerses = prev != null ? results[1] : <BibleVerse>[];
+
+      setState(() {
+        _forwardEntries = _buildEntries(anchorVerses);
+        _backwardEntries = _buildEntries(prevVerses).reversed.toList();
+        _verses = [...prevVerses, ...anchorVerses];
+        _headBook = prev?.book ?? anchorBook;
+        _headChapter = prev?.chapter ?? anchorChapter;
+        _tailBook = anchorBook;
+        _tailChapter = anchorChapter;
+        _initialLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _initialLoading = false;
+      });
+    }
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    // minScrollExtent is negative (= negative total height of backward sliver).
+    // pos.pixels - pos.minScrollExtent is the distance from the backward edge.
+    if (pos.pixels - pos.minScrollExtent < 1200 && !_loadingHead) {
+      _loadHead();
+    }
+    if (pos.maxScrollExtent - pos.pixels < 1200 && !_loadingTail) _loadTail();
+    _updateVisibleVerse();
+  }
+
+  void _updateVisibleVerse() {
+    final contentTop =
+        MediaQuery.of(context).padding.top + kToolbarHeight + 32.0;
+
+    String? newBook;
+    int? newChapter;
+    double bestY = double.negativeInfinity;
+
+    for (final kv in _chapterHeadingKeys.entries) {
+      final ctx = kv.value.currentContext;
+      if (ctx == null) continue;
+      final box = ctx.findRenderObject() as RenderBox?;
+      if (box == null || !box.attached) continue;
+      final y = box.localToGlobal(Offset.zero).dy;
+      if (y <= contentTop && y > bestY) {
+        bestY = y;
+        // Key format: "$book.$chapter" — book names never contain '.'
+        final dot = kv.key.lastIndexOf('.');
+        newBook = kv.key.substring(0, dot);
+        newChapter = int.tryParse(kv.key.substring(dot + 1));
+      }
+    }
+
+    if (newBook != null &&
+        newChapter != null &&
+        (newBook != _visibleBook || newChapter != _visibleChapter)) {
+      setState(() {
+        _visibleBook = newBook!;
+        _visibleChapter = newChapter!;
+      });
+    }
+  }
+
+  Future<void> _loadHead() async {
+    if (_loadingHead) return;
+    final prev = BibleDatabaseService.prevChapter(_headBook, _headChapter);
+    if (prev == null) return;
+    setState(() => _loadingHead = true);
+    try {
+      final service = ref.read(bibleDatabaseServiceProvider);
+      final newVerses =
+          await service.getChapter(widget.translation, prev.book, prev.chapter);
+      if (!mounted) return;
+      // Reversed entries appended to _backwardEntries extend the backward sliver
+      // upward. Flutter handles the layout; no scroll-offset correction needed.
+      setState(() {
+        _backwardEntries = [
+          ..._backwardEntries,
+          ..._buildEntries(newVerses).reversed,
+        ];
+        _verses = [...newVerses, ..._verses];
+        _headBook = prev.book;
+        _headChapter = prev.chapter;
+        _loadingHead = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loadingHead = false);
+    }
+  }
+
+  Future<void> _loadTail() async {
+    if (_loadingTail) return;
+    final next = BibleDatabaseService.nextChapter(_tailBook, _tailChapter);
+    if (next == null) return;
+    setState(() => _loadingTail = true);
+    try {
+      final service = ref.read(bibleDatabaseServiceProvider);
+      final newVerses =
+          await service.getChapter(widget.translation, next.book, next.chapter);
+      if (!mounted) return;
+      setState(() {
+        _forwardEntries = [..._forwardEntries, ..._buildEntries(newVerses)];
+        _verses = [..._verses, ...newVerses];
+        _tailBook = next.book;
+        _tailChapter = next.chapter;
+        _loadingTail = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loadingTail = false);
+    }
+  }
+
+  List<_ListItem> _buildEntries(List<BibleVerse> verses) {
+    final entries = <_ListItem>[];
+    String? lastBook;
+    int? lastChapter;
+    for (final v in verses) {
+      if (v.book != lastBook || v.chapter != lastChapter) {
+        entries.add(_ChapterHeadingItem(
+          '${v.book} ${v.chapter}',
+          book: v.book,
+          chapter: v.chapter,
+        ));
+        lastBook = v.book;
+        lastChapter = v.chapter;
+      }
+      entries.add(_VerseItem(v));
+    }
+    return entries;
+  }
+
+  // ── Selection ───────────────────────────────────────────────────────────────
+
+  static int _absKey(String book, int chapter, int verse) {
+    final idx = kBibleBooks.indexWhere((b) => b.name == book);
+    return idx * 100000 + chapter * 1000 + verse;
+  }
+
+  bool _isSelected(String book, int chapter, int verse) {
     if (_anchor == null) return false;
-    final a = _key(_anchor!.chapter, _anchor!.verse);
-    final e = _end != null ? _key(_end!.chapter, _end!.verse) : a;
-    final k = _key(chapter, verse);
-    return k >= (a < e ? a : e) && k <= (a > e ? a : e);
+    final a = _absKey(_anchor!.book, _anchor!.chapter, _anchor!.verse);
+    final e = _end != null
+        ? _absKey(_end!.book, _end!.chapter, _end!.verse)
+        : a;
+    final k = _absKey(book, chapter, verse);
+    final lo = a < e ? a : e;
+    final hi = a > e ? a : e;
+    return k >= lo && k <= hi;
   }
 
   int get _selectedCount => _anchor == null
       ? 0
-      : widget.verses
-          .where((v) => _isSelected(v.chapter, v.verse))
+      : _verses
+          .where((v) => _isSelected(v.book, v.chapter, v.verse))
           .length;
 
-  void _onVerseNumberTap(int chapter, int verse) {
-    // While TTS is active AND read aloud is on, tapping a verse number seeks
+  void _onVerseNumberTap(String book, int chapter, int verse) {
     if (_readAloudActive && ref.read(ttsProvider).status != TtsStatus.idle) {
-      _seekToVerse(chapter, verse);
+      _seekToVerse(book, chapter, verse);
       return;
     }
-    // Otherwise: clip selection behavior
     setState(() {
       if (_anchor == null) {
-        _anchor = (chapter: chapter, verse: verse);
+        _anchor = (book: book, chapter: chapter, verse: verse);
         _end = null;
-      } else if (chapter == _anchor!.chapter &&
+      } else if (book == _anchor!.book &&
+          chapter == _anchor!.chapter &&
           verse == _anchor!.verse) {
         _anchor = null;
         _end = null;
       } else {
-        _end = (chapter: chapter, verse: verse);
+        _end = (book: book, chapter: chapter, verse: verse);
       }
     });
   }
 
-  void _seekToVerse(int chapter, int verse) {
-    final idx = widget.verses.indexWhere(
-      (v) => v.chapter == chapter && v.verse == verse,
+  void _seekToVerse(String book, int chapter, int verse) {
+    final idx = _verses.indexWhere(
+      (v) => v.book == book && v.chapter == chapter && v.verse == verse,
     );
     if (idx < 0) return;
-    ref.read(ttsProvider.notifier).playVerses(widget.verses, startIndex: idx);
-    setState(() { _anchor = null; _end = null; });
+    _ttsSnapshot = List<BibleVerse>.from(_verses);
+    _ttsNotifier.playVerses(_ttsSnapshot!, startIndex: idx);
+    setState(() {
+      _anchor = null;
+      _end = null;
+    });
   }
 
   void _handleClip() {
     if (_anchor == null) return;
-
-    final a = _anchor!;
-    final e = _end ?? a;
-    final minKey = _key(a.chapter, a.verse) < _key(e.chapter, e.verse)
-        ? (chapter: a.chapter, verse: a.verse)
-        : (chapter: e.chapter, verse: e.verse);
-    final maxKey = _key(a.chapter, a.verse) > _key(e.chapter, e.verse)
-        ? (chapter: a.chapter, verse: a.verse)
-        : (chapter: e.chapter, verse: e.verse);
-
-    final selected = widget.verses.where((v) => _isSelected(v.chapter, v.verse)).toList();
+    final selected =
+        _verses.where((v) => _isSelected(v.book, v.chapter, v.verse)).toList();
     if (selected.isEmpty) return;
 
     final combinedText = selected.map((v) => v.text).join(' ');
-
-    // Build a readable reference string
-    final book = widget.reference.book;
+    final firstV = selected.first;
+    final lastV = selected.last;
     final String refStr;
-    if (minKey.chapter == maxKey.chapter) {
-      refStr = minKey.verse == maxKey.verse
-          ? '$book ${minKey.chapter}:${minKey.verse}'
-          : '$book ${minKey.chapter}:${minKey.verse}\u2013${maxKey.verse}';
+    if (firstV.book == lastV.book && firstV.chapter == lastV.chapter) {
+      refStr = firstV.verse == lastV.verse
+          ? '${firstV.book} ${firstV.chapter}:${firstV.verse}'
+          : '${firstV.book} ${firstV.chapter}:${firstV.verse}–${lastV.verse}';
+    } else if (firstV.book == lastV.book) {
+      refStr =
+          '${firstV.book} ${firstV.chapter}:${firstV.verse}–${lastV.chapter}:${lastV.verse}';
     } else {
       refStr =
-          '$book ${minKey.chapter}:${minKey.verse}\u2013${maxKey.chapter}:${maxKey.verse}';
+          '${firstV.book} ${firstV.chapter}:${firstV.verse}–${lastV.book} ${lastV.chapter}:${lastV.verse}';
     }
 
     final translation = ref.read(selectedTranslationProvider);
-    // ❝ … ❞  —  Reference  Translation
     final clipText =
-        '\u275D $combinedText \u275E\n    \u2014 $refStr  ${translation.label}';
+        '❝ $combinedText ❞\n    — $refStr  ${translation.label}';
 
     ref.read(clipQueueProvider.notifier).enqueue(clipText);
-
     setState(() {
       _anchor = null;
       _end = null;
@@ -243,10 +352,126 @@ class _InteractiveVerseTextState
           behavior: SnackBarBehavior.floating,
         ),
       );
-      // Defer pop by one frame so the pill fade-out animation starts before
-      // the page slide begins — prevents both animations running simultaneously.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) Navigator.of(context).pop();
+      });
+    }
+  }
+
+  // ── Bookmark overlay ──────────────────────────────────────────────────────────
+
+  void _showBookmarkOverlay() {
+    final bookmarks = ref.read(bookmarksProvider);
+    showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierColor: Colors.black54,
+      builder: (_) => _BookmarkPickerDialog(
+        bookmarks: bookmarks,
+        onSelect: (slot) {
+          Navigator.of(context).pop();
+          _jumpToBookmark(slot);
+        },
+        onAssign: (slot) {
+          Navigator.of(context).pop();
+          _setBookmark(slot);
+        },
+      ),
+    );
+  }
+
+  void _jumpToBookmark(int slot) {
+    final bm = ref.read(bookmarksProvider)[slot];
+    if (bm == null) return;
+    final book = kBibleBooks[bm.absoluteBookIndex].name;
+    final key = _chapterHeadingKeys['$book.${bm.chapter}'];
+    final ctx = key?.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(
+        ctx,
+        alignment: 0.0,
+        duration: const Duration(milliseconds: 400),
+        curve: Curves.easeInOut,
+      );
+    } else {
+      _loadFromAnchor(book, bm.chapter);
+    }
+  }
+
+  void _setBookmark(int slot) {
+    final absoluteIndex = kBibleBooks.indexWhere((b) => b.name == _visibleBook);
+    if (absoluteIndex < 0) return;
+    ref.read(bookmarksProvider.notifier).set(
+          slot,
+          BibleBookmark(
+            absoluteBookIndex: absoluteIndex,
+            chapter: _visibleChapter,
+            verse: _visibleVerse,
+          ),
+        );
+    HapticFeedback.mediumImpact();
+  }
+
+  Future<void> _loadFromAnchor(String book, int chapter) async {
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
+    setState(() {
+      _forwardEntries = [];
+      _backwardEntries = [];
+      _verses = [];
+      _chapterHeadingKeys.clear();
+      _headBook = book;
+      _headChapter = chapter;
+      _tailBook = book;
+      _tailChapter = chapter;
+      _visibleBook = book;
+      _visibleChapter = chapter;
+      _visibleVerse = 1;
+      _initialLoading = true;
+      _error = null;
+    });
+    try {
+      final service = ref.read(bibleDatabaseServiceProvider);
+      final verses = await service.getChapter(widget.translation, book, chapter);
+      if (!mounted) return;
+      setState(() {
+        _forwardEntries = _buildEntries(verses);
+        _backwardEntries = [];
+        _verses = verses;
+        _initialLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _initialLoading = false;
+      });
+    }
+  }
+
+  // ── TTS helpers ─────────────────────────────────────────────────────────────
+
+  void _onTtsPlayPause(TtsState tts) {
+    final notifier = ref.read(ttsProvider.notifier);
+    if (tts.status == TtsStatus.playing) {
+      notifier.pause();
+    } else if (tts.status == TtsStatus.paused) {
+      notifier.resume();
+    } else {
+      int startIndex = 0;
+      if (_anchor != null) {
+        final idx = _verses.indexWhere(
+          (v) =>
+              v.book == _anchor!.book &&
+              v.chapter == _anchor!.chapter &&
+              v.verse == _anchor!.verse,
+        );
+        if (idx >= 0) startIndex = idx;
+      }
+      _ttsSnapshot = List<BibleVerse>.from(_verses);
+      notifier.playVerses(_ttsSnapshot!, startIndex: startIndex);
+      setState(() {
+        _anchor = null;
+        _end = null;
       });
     }
   }
@@ -266,34 +491,124 @@ class _InteractiveVerseTextState
     );
   }
 
+  // ── Build ────────────────────────────────────────────────────────────────────
+
   @override
   Widget build(BuildContext context) {
     final tts = ref.watch(ttsProvider);
     final showReadAloud = ref.watch(appSettingsProvider).showReadAloud;
     final translation = ref.watch(selectedTranslationProvider);
 
-    // Pre-build a flat list of items: chapter headings + verses
-    final bool multiChapter = widget.reference.chapterEnd != null &&
-        widget.reference.chapterEnd != widget.reference.chapter;
-    final items = <_ListItem>[];
-    int? lastChapter;
-    for (final verse in widget.verses) {
-      if (verse.chapter != lastChapter) {
-        if (multiChapter) {
-          items.add(_ChapterHeadingItem(
-              '${widget.reference.book} ${verse.chapter}'));
-        }
-        lastChapter = verse.chapter;
-      }
-      items.add(_VerseItem(verse));
+    final ttsCurrentVerse = (_ttsSnapshot != null &&
+            tts.status != TtsStatus.idle &&
+            tts.currentVerseIndex >= 0 &&
+            tts.currentVerseIndex < _ttsSnapshot!.length)
+        ? _ttsSnapshot![tts.currentVerseIndex]
+        : null;
+
+    Widget body;
+    if (!widget.translation.available) {
+      body = _ComingSoon(translation: widget.translation);
+    } else if (_initialLoading) {
+      body = const Center(child: CircularProgressIndicator());
+    } else if (_error != null) {
+      body = Center(
+        child: Text(
+          'Could not load passage.\n$_error',
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: Colors.grey),
+        ),
+      );
+    } else {
+      body = Stack(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+            child: _buildContent(
+                tts, ttsCurrentVerse, showReadAloud, translation),
+          ),
+          Positioned(
+            right: 0,
+            top: 0,
+            bottom: 0,
+            child: BookmarkStrip(
+              visibleBook: _visibleBook,
+              visibleChapter: _visibleChapter,
+              visibleVerse: _visibleVerse,
+              onStripTap: _showBookmarkOverlay,
+            ),
+          ),
+        ],
+      );
     }
 
-    final verseItems = items.whereType<_VerseItem>().toList();
+    return Scaffold(
+      backgroundColor: const Color(0xFFFBF8F2),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFFFBF8F2),
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back, color: Color(0xFF2C3A2A)),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        title: Text(
+          _visibleChapter > 0
+              ? '$_visibleBook $_visibleChapter'
+              : widget.reference.display,
+          style: const TextStyle(
+            color: Color(0xFF2C3A2A),
+            fontWeight: FontWeight.w600,
+            fontSize: 20,
+          ),
+        ),
+      ),
+      body: body,
+    );
+  }
+
+  Widget _buildContent(TtsState tts, BibleVerse? ttsCurrentVerse,
+      bool showReadAloud, BibleTranslation translation) {
     final bottomPad = _readAloudActive ? 180.0 : 32.0;
+
+    Widget buildItem(_ListItem item) {
+      if (item is _ChapterHeadingItem) {
+        final headingKey = _chapterHeadingKeys.putIfAbsent(
+          '${item.book}.${item.chapter}',
+          () => GlobalKey(),
+        );
+        return Padding(
+          key: headingKey,
+          padding: const EdgeInsets.only(top: 24, bottom: 8),
+          child: Text(
+            item.text,
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF2C3A2A),
+              letterSpacing: 0.8,
+            ),
+          ),
+        );
+      }
+      final verse = (item as _VerseItem).verse;
+      final selected = _isSelected(verse.book, verse.chapter, verse.verse);
+      final isSpeaking = _readAloudActive &&
+          ttsCurrentVerse != null &&
+          ttsCurrentVerse.book == verse.book &&
+          ttsCurrentVerse.chapter == verse.chapter &&
+          ttsCurrentVerse.verse == verse.verse;
+      return _VerseRow(
+        verse: verse,
+        selected: selected,
+        isSpeaking: isSpeaking,
+        onVerseNumberTap: _onVerseNumberTap,
+        onVerseTextTap: _readAloudActive ? _seekToVerse : (_, _, _) {},
+      );
+    }
 
     return Column(
       children: [
-        // Header: translation badge + optional Read Aloud toggle
+        // Translation badge + Read Aloud toggle
         Row(
           children: [
             Container(
@@ -317,13 +632,15 @@ class _InteractiveVerseTextState
                 value: _readAloudActive,
                 activeColor: const Color(0xFF5C6B4A),
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                visualDensity: const VisualDensity(horizontal: -4, vertical: -4),
+                visualDensity:
+                    const VisualDensity(horizontal: -4, vertical: -4),
                 onChanged: (v) {
                   setState(() => _readAloudActive = v ?? false);
                   if (!(v ?? false)) _ttsNotifier.stop();
                 },
               ),
-              const Icon(Icons.volume_up_outlined, size: 13, color: Color(0xFF5C6B4A)),
+              const Icon(Icons.volume_up_outlined,
+                  size: 13, color: Color(0xFF5C6B4A)),
               const SizedBox(width: 4),
               const Text(
                 'Read Aloud',
@@ -339,79 +656,56 @@ class _InteractiveVerseTextState
         ),
         const SizedBox(height: 8),
 
-        // Verse list + overlays
         Expanded(
           child: Stack(
             children: [
-              ListView.builder(
-                padding: EdgeInsets.only(bottom: bottomPad),
-                itemCount: items.length,
-                itemBuilder: (context, i) {
-                  final item = items[i];
-                  if (item is _ChapterHeadingItem) {
-                    return Padding(
-                      padding: const EdgeInsets.only(top: 24, bottom: 8),
-                      child: Text(
-                        item.text,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFF2C3A2A),
-                          letterSpacing: 0.8,
-                        ),
+              CustomScrollView(
+                controller: _scrollController,
+                center: _centerSliverKey,
+                cacheExtent: 2000,
+                slivers: [
+                  // Backward sliver: chapters before anchor.
+                  // Items at index 0 are closest to center; higher indices go
+                  // further upward. Appending to this list extends content
+                  // upward with no scroll-offset adjustment.
+                  SliverList(
+                    delegate: SliverChildBuilderDelegate(
+                      (context, i) => buildItem(_backwardEntries[i]),
+                      childCount: _backwardEntries.length,
+                    ),
+                  ),
+                  // Forward sliver: anchor chapter onward. This is the center —
+                  // scroll offset 0 puts the start of this sliver at the top.
+                  SliverPadding(
+                    key: _centerSliverKey,
+                    padding: EdgeInsets.only(bottom: bottomPad),
+                    sliver: SliverList(
+                      delegate: SliverChildBuilderDelegate(
+                        (context, i) => buildItem(_forwardEntries[i]),
+                        childCount: _forwardEntries.length,
                       ),
-                    );
-                  }
-                  final verse = (item as _VerseItem).verse;
-                  final selected = _isSelected(verse.chapter, verse.verse);
-                  final verseIdx = verseItems.indexOf(item);
-                  final isSpeaking = _readAloudActive &&
-                      tts.status != TtsStatus.idle &&
-                      tts.currentVerseIndex == verseIdx;
-                  return _VerseRow(
-                    verse: verse,
-                    selected: selected,
-                    isSpeaking: isSpeaking,
-                    onVerseNumberTap: _onVerseNumberTap,
-                    onVerseTextTap: _readAloudActive ? _seekToVerse : (_, _) {},
-                  );
-                },
+                    ),
+                  ),
+                ],
               ),
 
-              // TTS control bar — only when Read Aloud is active
               if (_readAloudActive)
                 Align(
                   alignment: Alignment.bottomCenter,
                   child: _TtsBar(
                     tts: tts,
-                    onPlayPause: () {
-                      final notifier = ref.read(ttsProvider.notifier);
-                      if (tts.status == TtsStatus.playing) {
-                        notifier.pause();
-                      } else if (tts.status == TtsStatus.paused) {
-                        notifier.resume();
-                      } else {
-                        int startIndex = 0;
-                        if (_anchor != null) {
-                          final idx = widget.verses.indexWhere(
-                            (v) => v.chapter == _anchor!.chapter &&
-                                   v.verse == _anchor!.verse,
-                          );
-                          if (idx >= 0) startIndex = idx;
-                        }
-                        notifier.playVerses(widget.verses, startIndex: startIndex);
-                        setState(() { _anchor = null; _end = null; });
-                      }
-                    },
+                    onPlayPause: () => _onTtsPlayPause(tts),
                     onStop: () => ref.read(ttsProvider.notifier).stop(),
-                    onRateChange: (v) => ref.read(ttsProvider.notifier).setRate(v),
+                    onRateChange: (v) =>
+                        ref.read(ttsProvider.notifier).setRate(v),
                     onVoiceTap: () => _showVoicePicker(tts),
                   ),
                 ),
 
-              // Clip pill — above TTS bar when Read Aloud active, else standard position
               AnimatedSlide(
-                offset: _anchor != null ? Offset.zero : const Offset(0, 0.3),
+                offset: _anchor != null
+                    ? Offset.zero
+                    : const Offset(0, 0.3),
                 duration: const Duration(milliseconds: 220),
                 curve: Curves.easeOut,
                 child: AnimatedOpacity(
@@ -471,7 +765,6 @@ class _TtsBar extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Row(
         children: [
-          // Play / Pause
           IconButton(
             icon: Icon(
               tts.status == TtsStatus.playing
@@ -482,13 +775,13 @@ class _TtsBar extends StatelessWidget {
             color: const Color(0xFF5C6B4A),
             onPressed: onPlayPause,
           ),
-          // Stop
           IconButton(
             icon: const Icon(Icons.stop_rounded, size: 26),
-            color: isActive ? const Color(0xFF5C6B4A) : const Color(0xFFBBB8B0),
+            color: isActive
+                ? const Color(0xFF5C6B4A)
+                : const Color(0xFFBBB8B0),
             onPressed: isActive ? onStop : null,
           ),
-          // Rate slider
           const Text(
             'Speed',
             style: TextStyle(fontSize: 12, color: Color(0xFF5C6B4A)),
@@ -497,11 +790,14 @@ class _TtsBar extends StatelessWidget {
             child: SliderTheme(
               data: SliderThemeData(
                 activeTrackColor: const Color(0xFF5C6B4A),
-                inactiveTrackColor: const Color(0xFF5C6B4A).withValues(alpha: 0.25),
+                inactiveTrackColor:
+                    const Color(0xFF5C6B4A).withValues(alpha: 0.25),
                 thumbColor: const Color(0xFF5C6B4A),
-                overlayColor: const Color(0xFF5C6B4A).withValues(alpha: 0.15),
+                overlayColor:
+                    const Color(0xFF5C6B4A).withValues(alpha: 0.15),
                 trackHeight: 2.5,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+                thumbShape:
+                    const RoundSliderThumbShape(enabledThumbRadius: 7),
               ),
               child: Slider(
                 value: tts.speechRate,
@@ -511,16 +807,15 @@ class _TtsBar extends StatelessWidget {
               ),
             ),
           ),
-          // Voice button
           TextButton(
             onPressed: tts.availableVoices.isNotEmpty ? onVoiceTap : null,
             style: TextButton.styleFrom(
               foregroundColor: const Color(0xFF5C6B4A),
               padding: const EdgeInsets.symmetric(horizontal: 8),
             ),
-            child: Row(
+            child: const Row(
               mainAxisSize: MainAxisSize.min,
-              children: const [
+              children: [
                 Icon(Icons.record_voice_over_outlined, size: 17),
                 SizedBox(width: 4),
                 Text('Voice', style: TextStyle(fontSize: 13)),
@@ -556,9 +851,9 @@ class _VoicePicker extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
             child: Align(
               alignment: Alignment.centerLeft,
-              child: Text(
+              child: const Text(
                 'Choose Voice',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.w600,
                   color: Color(0xFF2C3A2A),
@@ -591,7 +886,8 @@ class _VoicePicker extends StatelessWidget {
                     ),
                   ),
                   trailing: isSelected
-                      ? const Icon(Icons.check, color: Color(0xFF5C6B4A), size: 18)
+                      ? const Icon(Icons.check,
+                          color: Color(0xFF5C6B4A), size: 18)
                       : null,
                   onTap: () => onSelect(name),
                 );
@@ -607,14 +903,12 @@ class _VoicePicker extends StatelessWidget {
 
 // ── Verse row ─────────────────────────────────────────────────────────────────
 
-/// A single verse: tappable verse number + flowing text.
-/// Background warms to amber when selected; soft blue when currently speaking.
 class _VerseRow extends StatelessWidget {
   final BibleVerse verse;
   final bool selected;
   final bool isSpeaking;
-  final void Function(int chapter, int verse) onVerseNumberTap;
-  final void Function(int chapter, int verse) onVerseTextTap;
+  final void Function(String book, int chapter, int verse) onVerseNumberTap;
+  final void Function(String book, int chapter, int verse) onVerseTextTap;
 
   const _VerseRow({
     required this.verse,
@@ -641,7 +935,7 @@ class _VerseRow extends StatelessWidget {
         children: [
           GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: () => onVerseNumberTap(verse.chapter, verse.verse),
+            onTap: () => onVerseNumberTap(verse.book, verse.chapter, verse.verse),
             child: SizedBox(
               width: 24,
               child: Padding(
@@ -664,7 +958,7 @@ class _VerseRow extends StatelessWidget {
           Expanded(
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () => onVerseTextTap(verse.chapter, verse.verse),
+              onTap: () => onVerseTextTap(verse.book, verse.chapter, verse.verse),
               child: Text(
                 '${verse.text} ',
                 style: const TextStyle(
@@ -707,7 +1001,7 @@ class _ClipPill extends StatelessWidget {
               const Icon(Icons.content_cut, color: Colors.white, size: 17),
               const SizedBox(width: 10),
               Text(
-                '$label  \u2022  Clip to Journal',
+                '$label  •  Clip to Journal',
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 15,
@@ -729,7 +1023,9 @@ sealed class _ListItem {}
 
 class _ChapterHeadingItem extends _ListItem {
   final String text;
-  _ChapterHeadingItem(this.text);
+  final String book;
+  final int chapter;
+  _ChapterHeadingItem(this.text, {required this.book, required this.chapter});
 }
 
 class _VerseItem extends _ListItem {
@@ -766,7 +1062,7 @@ class _ComingSoon extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           Text(
-            'We\u2019re building the text library now.\n'
+            "We’re building the text library now.\n"
             'Open Logos from the home screen in the meantime.',
             textAlign: TextAlign.center,
             style: TextStyle(
@@ -776,6 +1072,120 @@ class _ComingSoon extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ── Bookmark picker dialog ────────────────────────────────────────────────────
+
+class _BookmarkPickerDialog extends StatelessWidget {
+  final List<BibleBookmark?> bookmarks;
+  final ValueChanged<int> onSelect;
+  final ValueChanged<int> onAssign;
+
+  const _BookmarkPickerDialog({
+    required this.bookmarks,
+    required this.onSelect,
+    required this.onAssign,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Material(
+        color: Colors.transparent,
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 36),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+          decoration: BoxDecoration(
+            color: const Color(0xFF1E2320),
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.5),
+                blurRadius: 24,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'BOOKMARKS',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: Colors.white54,
+                  letterSpacing: 1.6,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Tap to go • Long press to set here',
+                style: TextStyle(fontSize: 11, color: Colors.white30),
+              ),
+              const SizedBox(height: 14),
+              ...List.generate(bookmarks.length, (slot) {
+                final bm = bookmarks[slot];
+                final color = bookmarkColors[slot];
+                final isActive = bm != null;
+                final label = isActive
+                    ? '${kBibleBooks[bm.absoluteBookIndex].name} ${bm.chapter}:${bm.verse}'
+                    : '—';
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: GestureDetector(
+                    onTap: isActive
+                        ? () { HapticFeedback.selectionClick(); onSelect(slot); }
+                        : null,
+                    onLongPress: () {
+                      HapticFeedback.mediumImpact();
+                      onAssign(slot);
+                    },
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 14),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: isActive ? 0.06 : 0.03),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: color.withValues(alpha: isActive ? 0.45 : 0.2),
+                          width: 1.5,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 10,
+                            height: 10,
+                            decoration: BoxDecoration(
+                              color: isActive ? color : color.withValues(alpha: 0.3),
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Text(
+                            label,
+                            style: TextStyle(
+                              fontFamily: 'Georgia',
+                              fontSize: 18,
+                              color: isActive ? Colors.white : Colors.white38,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }),
+            ],
+          ),
+        ),
       ),
     );
   }
