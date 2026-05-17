@@ -176,7 +176,7 @@ class _FoundingDocReaderScreenState extends State<_FoundingDocReaderScreen> {
                     icon: const Icon(Icons.check, size: 18),
                     label: const Text('Mark as read — Next'),
                     style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF5C6B4A),
+                      backgroundColor: const Color(0xFFB85840),
                       padding: const EdgeInsets.symmetric(
                           horizontal: 28, vertical: 14),
                     ),
@@ -323,7 +323,7 @@ class _ParagraphTile extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 16),
         decoration: BoxDecoration(
           color: isSelected
-              ? const Color(0xFF5C6B4A).withValues(alpha: 0.08)
+              ? const Color(0xFFB85840).withValues(alpha: 0.08)
               : Colors.transparent,
           borderRadius: BorderRadius.circular(6),
         ),

@@ -95,7 +95,7 @@ class _ManualSection extends StatelessWidget {
             style: const TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w700,
-              color: Color(0xFF5C6B4A),
+              color: Color(0xFFB85840),
               letterSpacing: 1.1,
             ),
           ),

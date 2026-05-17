@@ -15,7 +15,7 @@ enum JournalTheme {
     bgAsset: 'assets/images/desk_texture.jpg',
     cardBgAsset: 'assets/images/aramaic2.jpg',
     cardOpacity: 0.15,
-    accentColor: Color(0xFF5C6B4A),
+    accentColor: Color(0xFFB85840),
     scaffoldFallbackColor: Color(0xFF3F2E1F),
     cardTextColor: Color(0xFF2C1F14),
   ),

@@ -335,7 +335,7 @@ class _JournalPageState extends ConsumerState<JournalPage> {
                         isDense: true,
                         contentPadding: EdgeInsets.zero,
                       ),
-                      cursorColor: const Color(0xFF5C6B4A),
+                      cursorColor: const Color(0xFFB85840),
                       cursorWidth: 1.5,
                     ),
                   ),
@@ -376,18 +376,18 @@ class _ReadingChipsRow extends ConsumerWidget {
                 avatar: const Icon(
                   Icons.menu_book_outlined,
                   size: 14,
-                  color: Color(0xFF5C6B4A),
+                  color: Color(0xFFB85840),
                 ),
                 label: Text(
                   reading.display,
                   style: const TextStyle(
                     fontSize: 12,
-                    color: Color(0xFF5C6B4A),
+                    color: Color(0xFFB85840),
                     fontWeight: FontWeight.w500,
                   ),
                 ),
                 backgroundColor: const Color(0xFFEFEADF),
-                side: const BorderSide(color: Color(0xFF5C6B4A), width: 0.6),
+                side: const BorderSide(color: Color(0xFFB85840), width: 0.6),
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 onPressed: () async {
                   if (translation.isExternal) {

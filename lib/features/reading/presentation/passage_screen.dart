@@ -81,6 +81,9 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
   // GlobalKey per chapter heading — used for AppBar title + bookmark jump
   final Map<String, GlobalKey> _chapterHeadingKeys = {};
 
+  // GlobalKey per verse — used to track the topmost visible verse for bookmarks
+  final Map<String, GlobalKey> _verseKeys = {};
+
   @override
   void initState() {
     super.initState();
@@ -155,6 +158,7 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
     final contentTop =
         MediaQuery.of(context).padding.top + kToolbarHeight + 32.0;
 
+    // Find the chapter heading closest to (but not past) the top of content.
     String? newBook;
     int? newChapter;
     double bestY = double.negativeInfinity;
@@ -174,12 +178,35 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
       }
     }
 
-    if (newBook != null &&
-        newChapter != null &&
-        (newBook != _visibleBook || newChapter != _visibleChapter)) {
+    final effectiveBook = newBook ?? _visibleBook;
+    final effectiveChapter = newChapter ?? _visibleChapter;
+
+    // Within that chapter, find the verse closest to (but not past) content top.
+    int? newVerse;
+    double bestVerseY = double.negativeInfinity;
+    final prefix = '$effectiveBook.$effectiveChapter.';
+    for (final kv in _verseKeys.entries) {
+      if (!kv.key.startsWith(prefix)) continue;
+      final ctx = kv.value.currentContext;
+      if (ctx == null) continue;
+      final box = ctx.findRenderObject() as RenderBox?;
+      if (box == null || !box.attached) continue;
+      final y = box.localToGlobal(Offset.zero).dy;
+      if (y <= contentTop && y > bestVerseY) {
+        bestVerseY = y;
+        newVerse = int.tryParse(kv.key.substring(prefix.length));
+      }
+    }
+
+    final effectiveVerse = newVerse ?? 1;
+
+    if (effectiveBook != _visibleBook ||
+        effectiveChapter != _visibleChapter ||
+        effectiveVerse != _visibleVerse) {
       setState(() {
-        _visibleBook = newBook!;
-        _visibleChapter = newChapter!;
+        _visibleBook = effectiveBook;
+        _visibleChapter = effectiveChapter;
+        _visibleVerse = effectiveVerse;
       });
     }
   }
@@ -419,6 +446,7 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
       _backwardEntries = [];
       _verses = [];
       _chapterHeadingKeys.clear();
+      _verseKeys.clear();
       _headBook = book;
       _headChapter = chapter;
       _tailBook = book;
@@ -597,12 +625,19 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
           ttsCurrentVerse.book == verse.book &&
           ttsCurrentVerse.chapter == verse.chapter &&
           ttsCurrentVerse.verse == verse.verse;
-      return _VerseRow(
-        verse: verse,
-        selected: selected,
-        isSpeaking: isSpeaking,
-        onVerseNumberTap: _onVerseNumberTap,
-        onVerseTextTap: _readAloudActive ? _seekToVerse : (_, _, _) {},
+      final verseKey = _verseKeys.putIfAbsent(
+        '${verse.book}.${verse.chapter}.${verse.verse}',
+        () => GlobalKey(),
+      );
+      return KeyedSubtree(
+        key: verseKey,
+        child: _VerseRow(
+          verse: verse,
+          selected: selected,
+          isSpeaking: isSpeaking,
+          onVerseNumberTap: _onVerseNumberTap,
+          onVerseTextTap: _readAloudActive ? _seekToVerse : (_, _, _) {},
+        ),
       );
     }
 
@@ -614,14 +649,14 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
-                color: const Color(0xFF5C6B4A).withValues(alpha: 0.1),
+                color: const Color(0xFFB85840).withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Text(
                 translation.fullName,
                 style: const TextStyle(
                   fontSize: 11,
-                  color: Color(0xFF5C6B4A),
+                  color: Color(0xFFB85840),
                   fontWeight: FontWeight.w500,
                 ),
               ),
@@ -630,7 +665,7 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
               const Spacer(),
               Checkbox(
                 value: _readAloudActive,
-                activeColor: const Color(0xFF5C6B4A),
+                activeColor: const Color(0xFFB85840),
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 visualDensity:
                     const VisualDensity(horizontal: -4, vertical: -4),
@@ -640,13 +675,13 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
                 },
               ),
               const Icon(Icons.volume_up_outlined,
-                  size: 13, color: Color(0xFF5C6B4A)),
+                  size: 13, color: Color(0xFFB85840)),
               const SizedBox(width: 4),
               const Text(
                 'Read Aloud',
                 style: TextStyle(
                   fontSize: 11,
-                  color: Color(0xFF5C6B4A),
+                  color: Color(0xFFB85840),
                   fontWeight: FontWeight.w500,
                 ),
               ),
@@ -772,29 +807,29 @@ class _TtsBar extends StatelessWidget {
                   : Icons.play_arrow_rounded,
               size: 28,
             ),
-            color: const Color(0xFF5C6B4A),
+            color: const Color(0xFFB85840),
             onPressed: onPlayPause,
           ),
           IconButton(
             icon: const Icon(Icons.stop_rounded, size: 26),
             color: isActive
-                ? const Color(0xFF5C6B4A)
+                ? const Color(0xFFB85840)
                 : const Color(0xFFBBB8B0),
             onPressed: isActive ? onStop : null,
           ),
           const Text(
             'Speed',
-            style: TextStyle(fontSize: 12, color: Color(0xFF5C6B4A)),
+            style: TextStyle(fontSize: 12, color: Color(0xFFB85840)),
           ),
           Expanded(
             child: SliderTheme(
               data: SliderThemeData(
-                activeTrackColor: const Color(0xFF5C6B4A),
+                activeTrackColor: const Color(0xFFB85840),
                 inactiveTrackColor:
-                    const Color(0xFF5C6B4A).withValues(alpha: 0.25),
-                thumbColor: const Color(0xFF5C6B4A),
+                    const Color(0xFFB85840).withValues(alpha: 0.25),
+                thumbColor: const Color(0xFFB85840),
                 overlayColor:
-                    const Color(0xFF5C6B4A).withValues(alpha: 0.15),
+                    const Color(0xFFB85840).withValues(alpha: 0.15),
                 trackHeight: 2.5,
                 thumbShape:
                     const RoundSliderThumbShape(enabledThumbRadius: 7),
@@ -810,7 +845,7 @@ class _TtsBar extends StatelessWidget {
           TextButton(
             onPressed: tts.availableVoices.isNotEmpty ? onVoiceTap : null,
             style: TextButton.styleFrom(
-              foregroundColor: const Color(0xFF5C6B4A),
+              foregroundColor: const Color(0xFFB85840),
               padding: const EdgeInsets.symmetric(horizontal: 8),
             ),
             child: const Row(
@@ -878,7 +913,7 @@ class _VoicePicker extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 15,
                       color: isSelected
-                          ? const Color(0xFF5C6B4A)
+                          ? const Color(0xFFB85840)
                           : const Color(0xFF2C3A2A),
                       fontWeight: isSelected
                           ? FontWeight.w600
@@ -887,7 +922,7 @@ class _VoicePicker extends StatelessWidget {
                   ),
                   trailing: isSelected
                       ? const Icon(Icons.check,
-                          color: Color(0xFF5C6B4A), size: 18)
+                          color: Color(0xFFB85840), size: 18)
                       : null,
                   onTap: () => onSelect(name),
                 );
@@ -949,7 +984,7 @@ class _VerseRow extends StatelessWidget {
                         ? const Color(0xFF1A5C9C)
                         : selected
                             ? const Color(0xFF8B6914)
-                            : const Color(0xFF5C6B4A),
+                            : const Color(0xFFB85840),
                   ),
                 ),
               ),
@@ -989,7 +1024,7 @@ class _ClipPill extends StatelessWidget {
     return Material(
       elevation: 8,
       borderRadius: BorderRadius.circular(32),
-      color: const Color(0xFF5C6B4A),
+      color: const Color(0xFFB85840),
       child: InkWell(
         onTap: onClip,
         borderRadius: BorderRadius.circular(32),
@@ -1049,7 +1084,7 @@ class _ComingSoon extends StatelessWidget {
           Icon(
             Icons.menu_book_outlined,
             size: 56,
-            color: const Color(0xFF5C6B4A).withValues(alpha: 0.4),
+            color: const Color(0xFFB85840).withValues(alpha: 0.4),
           ),
           const SizedBox(height: 28),
           Text(

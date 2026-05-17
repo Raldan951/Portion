@@ -5,9 +5,9 @@ class AppTheme {
     return ThemeData(
       useMaterial3: true,
       colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFF5C6B4A),
+        seedColor: const Color(0xFFB85840),
         brightness: Brightness.light,
-        primary: const Color(0xFF5C6B4A),
+        primary: const Color(0xFFB85840),
         secondary: const Color(0xFF9C7A5B),
         surface: const Color(0xFFF8F4ED),
       ),
@@ -34,7 +34,7 @@ class AppTheme {
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: const Color(0xFF5C6B4A),
+          backgroundColor: const Color(0xFFB85840),
           foregroundColor: Colors.white,
           padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 18),
           shape: RoundedRectangleBorder(

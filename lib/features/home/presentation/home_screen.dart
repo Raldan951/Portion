@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../../../core/models/bible_book.dart';
 import '../../../core/models/bible_translation.dart';
 import '../../../core/models/reading_plan.dart';
 import '../../../core/providers/date_provider.dart';
@@ -17,6 +15,7 @@ import '../../../core/services/reading_plan_service.dart';
 import '../../founding_docs/presentation/founding_doc_reader_screen.dart';
 import '../../journal/presentation/journal_page.dart';
 import '../../reading/presentation/passage_screen.dart';
+import '../../browse/presentation/bible_browser_screen.dart';
 import '../../settings/presentation/settings_screen.dart';
 import '../../settings/presentation/user_manual_screen.dart';
 import '../../../core/models/founding_doc.dart';
@@ -91,7 +90,7 @@ class HomeScreen extends ConsumerWidget {
                       const Icon(
                         Icons.menu_book,
                         size: 48,
-                        color: Color(0xFF3F2E1F),
+                        color: Color(0xFFB85840),
                       ),
                       const SizedBox(width: 16),
                       Flexible(
@@ -156,7 +155,7 @@ class HomeScreen extends ConsumerWidget {
                             const Icon(
                               Icons.bookmark_border,
                               size: 38,
-                              color: Color(0xFF5C6B4A),
+                              color: Color(0xFFB85840),
                             ),
                             const SizedBox(width: 24),
                             Text(
@@ -281,7 +280,7 @@ class HomeScreen extends ConsumerWidget {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'build 44',
+                          'build 45',
                           style: TextStyle(
                             fontSize: 10,
                             color: Colors.white.withValues(alpha: 0.4),
@@ -330,17 +329,17 @@ class _PlanCompletionBanner extends ConsumerWidget {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 20),
       decoration: BoxDecoration(
-        color: const Color(0xFF5C6B4A).withValues(alpha: 0.12),
+        color: const Color(0xFFB85840).withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: const Color(0xFF5C6B4A).withValues(alpha: 0.35),
+          color: const Color(0xFFB85840).withValues(alpha: 0.35),
         ),
       ),
       child: Row(
         children: [
           const Icon(
             Icons.check_circle_outline,
-            color: Color(0xFF5C6B4A),
+            color: Color(0xFFB85840),
             size: 28,
           ),
           const SizedBox(width: 14),
@@ -433,10 +432,10 @@ class _TranslationSelector extends ConsumerWidget {
         ref.read(selectedTranslationProvider.notifier).select(selection.first);
       },
       style: SegmentedButton.styleFrom(
-        foregroundColor: const Color(0xFF5C6B4A),
+        foregroundColor: const Color(0xFFB85840),
         selectedForegroundColor: Colors.white,
-        selectedBackgroundColor: const Color(0xFF5C6B4A),
-        side: const BorderSide(color: Color(0xFF5C6B4A)),
+        selectedBackgroundColor: const Color(0xFFB85840),
+        side: const BorderSide(color: Color(0xFFB85840)),
       ),
     );
   }
@@ -499,16 +498,16 @@ class _TappableReading extends ConsumerWidget {
                 reference.display,
                 style: const TextStyle(
                   fontSize: 18,
-                  color: Color(0xFF5C6B4A),
+                  color: Color(0xFFB85840),
                   decoration: TextDecoration.underline,
-                  decorationColor: Color(0xFF5C6B4A),
+                  decorationColor: Color(0xFFB85840),
                 ),
               ),
               const SizedBox(width: 6),
               Icon(
                 translation.isExternal ? Icons.open_in_new : Icons.menu_book,
                 size: 14,
-                color: const Color(0xFF5C6B4A),
+                color: const Color(0xFFB85840),
               ),
             ],
           ),
@@ -548,7 +547,7 @@ class _JournalPreviewCard extends ConsumerWidget {
                 children: [
                   const Icon(
                     Icons.edit_note,
-                    color: Color(0xFF5C6B4A),
+                    color: Color(0xFFB85840),
                     size: 26,
                   ),
                   const SizedBox(width: 12),
@@ -595,7 +594,7 @@ class _JournalPreviewCard extends ConsumerWidget {
                   'Open journal \u2192',
                   style: TextStyle(
                     fontSize: 13,
-                    color: Color(0xFF5C6B4A),
+                    color: Color(0xFFB85840),
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -838,12 +837,12 @@ class _PlanSelectorState extends ConsumerState<_PlanSelector> {
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
                           color: isSelected
-                              ? const Color(0xFF5C6B4A).withValues(alpha: 0.1)
+                              ? const Color(0xFFB85840).withValues(alpha: 0.1)
                               : Colors.grey[50],
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
                             color: isSelected
-                                ? const Color(0xFF5C6B4A)
+                                ? const Color(0xFFB85840)
                                 : Colors.grey[200]!,
                             width: isSelected ? 1.5 : 1.0,
                           ),
@@ -897,7 +896,7 @@ class _PlanSelectorState extends ConsumerState<_PlanSelector> {
                                           style: TextStyle(
                                             fontSize: 11,
                                             color: const Color(
-                                              0xFF5C6B4A,
+                                              0xFFB85840,
                                             ).withValues(alpha: 0.8),
                                             fontStyle: FontStyle.italic,
                                           ),
@@ -913,7 +912,7 @@ class _PlanSelectorState extends ConsumerState<_PlanSelector> {
                                     if (isSelected) ...[
                                       const Icon(
                                         Icons.check_circle,
-                                        color: Color(0xFF5C6B4A),
+                                        color: Color(0xFFB85840),
                                         size: 18,
                                       ),
                                       const SizedBox(width: 4),
@@ -923,7 +922,7 @@ class _PlanSelectorState extends ConsumerState<_PlanSelector> {
                                           ? Icons.expand_less
                                           : Icons.expand_more,
                                       color: isSelected
-                                          ? const Color(0xFF5C6B4A)
+                                          ? const Color(0xFFB85840)
                                           : Colors.grey[400],
                                       size: 20,
                                     ),
@@ -1008,7 +1007,7 @@ class _PlanSelectorState extends ConsumerState<_PlanSelector> {
                                     style: TextStyle(
                                       fontSize: 13,
                                       color: const Color(
-                                        0xFF5C6B4A,
+                                        0xFFB85840,
                                       ).withValues(alpha: 0.8),
                                       fontWeight: FontWeight.w600,
                                     ),
@@ -1070,7 +1069,7 @@ class _SyncPlanButton extends ConsumerWidget {
                   'Sync plan to this day →',
                   style: TextStyle(
                     fontSize: 13,
-                    color: const Color(0xFF5C6B4A).withValues(alpha: 0.8),
+                    color: const Color(0xFFB85840).withValues(alpha: 0.8),
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -1499,7 +1498,7 @@ class _BetaBanner extends ConsumerWidget {
             const Icon(
               Icons.chat_bubble_outline,
               size: 20,
-              color: Color(0xFF5C6B4A),
+              color: Color(0xFFB85840),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -1521,7 +1520,7 @@ class _BetaBanner extends ConsumerWidget {
                       'Join our iMessage group →',
                       style: TextStyle(
                         fontSize: 13,
-                        color: Color(0xFF5C6B4A),
+                        color: Color(0xFFB85840),
                         fontWeight: FontWeight.w500,
                       ),
                     ),
@@ -1574,7 +1573,7 @@ class _QuickStartBanner extends StatelessWidget {
             const Icon(
               Icons.menu_book_outlined,
               size: 20,
-              color: Color(0xFF5C6B4A),
+              color: Color(0xFFB85840),
             ),
             const SizedBox(width: 12),
             const Expanded(
@@ -1591,7 +1590,7 @@ class _QuickStartBanner extends StatelessWidget {
               'Start here →',
               style: TextStyle(
                 fontSize: 13,
-                color: Color(0xFF5C6B4A),
+                color: Color(0xFFB85840),
                 fontWeight: FontWeight.w500,
               ),
             ),
@@ -1666,7 +1665,7 @@ class _QuickStartSheet extends StatelessWidget {
               'Full User Manual → Settings → User Manual',
               style: TextStyle(
                 fontSize: 14,
-                color: Color(0xFF5C6B4A),
+                color: Color(0xFFB85840),
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -1692,7 +1691,7 @@ class _QsLine extends StatelessWidget {
             padding: EdgeInsets.only(top: 6),
             child: CircleAvatar(
               radius: 3,
-              backgroundColor: Color(0xFF5C6B4A),
+              backgroundColor: Color(0xFFB85840),
             ),
           ),
           const SizedBox(width: 10),
@@ -1733,10 +1732,10 @@ class _StartButton extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
         decoration: BoxDecoration(
-          color: const Color(0xFF5C6B4A).withValues(alpha: 0.08),
+          color: const Color(0xFFB85840).withValues(alpha: 0.08),
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: const Color(0xFF5C6B4A).withValues(alpha: 0.35),
+            color: const Color(0xFFB85840).withValues(alpha: 0.35),
           ),
         ),
         child: Column(
@@ -1768,153 +1767,21 @@ class _StartButton extends StatelessWidget {
 
 // ── Bible Browser Card ────────────────────────────────────────────────────────
 
-class _BibleBrowserCard extends ConsumerStatefulWidget {
+class _BibleBrowserCard extends ConsumerWidget {
   const _BibleBrowserCard();
 
   @override
-  ConsumerState<_BibleBrowserCard> createState() => _BibleBrowserCardState();
-}
-
-class _BibleBrowserCardState extends ConsumerState<_BibleBrowserCard> {
-  bool _isExpanded = false;
-  BibleTestament _testament = BibleTestament.ot;
-  int _groupIndex = 0;
-  int _bookIndex = 0;
-  int _chapterIndex = 0;
-
-  late final FixedExtentScrollController _groupCtrl;
-  late final FixedExtentScrollController _bookCtrl;
-  late final FixedExtentScrollController _chapterCtrl;
-
-  List<BibleGroup> get _groups =>
-      BibleGroup.values.where((g) => g.testament == _testament).toList();
-
-  List<BibleBook> get _books =>
-      kBibleBooks.where((b) => b.group == _groups[_groupIndex]).toList();
-
-  @override
-  void initState() {
-    super.initState();
-    _groupCtrl = FixedExtentScrollController();
-    _bookCtrl = FixedExtentScrollController();
-    _chapterCtrl = FixedExtentScrollController();
-  }
-
-  @override
-  void dispose() {
-    _groupCtrl.dispose();
-    _bookCtrl.dispose();
-    _chapterCtrl.dispose();
-    super.dispose();
-  }
-
-  void _toggleExpand() {
-    final expanding = !_isExpanded;
-    setState(() => _isExpanded = expanding);
-    if (expanding) {
-      // Controllers lose position when the roller widgets leave the tree.
-      // Restore them on the first frame after rebuild, then fidget.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_isExpanded) return;
-        _groupCtrl.jumpToItem(_groupIndex);
-        _bookCtrl.jumpToItem(_bookIndex);
-        _chapterCtrl.jumpToItem(_chapterIndex);
-        _doFidget();
-      });
-    }
-  }
-
-  void _doFidget() {
-    final target = (_groups.length - 1).clamp(0, 2);
-    Future.delayed(const Duration(milliseconds: 200), () {
-      if (!mounted || !_isExpanded) return;
-      _groupCtrl
-          .animateToItem(target,
-              duration: const Duration(milliseconds: 500),
-              curve: Curves.easeInOut)
-          .then((_) {
-        if (!mounted || !_isExpanded) return;
-        _groupCtrl.animateToItem(_groupIndex,
-            duration: const Duration(milliseconds: 400),
-            curve: Curves.elasticOut);
-      });
-    });
-  }
-
-  void _setTestament(BibleTestament t) {
-    if (t == _testament) return;
-    setState(() {
-      _testament = t;
-      _groupIndex = 0;
-      _bookIndex = 0;
-      _chapterIndex = 0;
-    });
-    _groupCtrl.jumpToItem(0);
-    _bookCtrl.jumpToItem(0);
-    _chapterCtrl.jumpToItem(0);
-  }
-
-  void _onGroupChanged(int i) {
-    HapticFeedback.selectionClick();
-    setState(() {
-      _groupIndex = i;
-      _bookIndex = 0;
-      _chapterIndex = 0;
-    });
-    _bookCtrl.jumpToItem(0);
-    _chapterCtrl.jumpToItem(0);
-  }
-
-  void _onBookChanged(int i) {
-    HapticFeedback.selectionClick();
-    setState(() {
-      _bookIndex = i;
-      _chapterIndex = 0;
-    });
-    _chapterCtrl.jumpToItem(0);
-  }
-
-  void _onChapterChanged(int i) {
-    HapticFeedback.selectionClick();
-    setState(() => _chapterIndex = i);
-  }
-
-  void _openPassage(BuildContext context) {
-    final translation = ref.read(selectedTranslationProvider);
-    if (translation.isExternal) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Select KJV or BSB to browse freely')),
-      );
-      return;
-    }
-    final book = _books[_bookIndex];
-    final bibleRef = BibleReference(
-      book: book.name,
-      chapter: _chapterIndex + 1,
-      display: '${book.name} ${_chapterIndex + 1}',
-    );
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) =>
-            PassageScreen(reference: bibleRef, translation: translation),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = ref.watch(journalThemeProvider);
-    final groups = _groups;
-    final books = _books;
-    final chapterCount = books[_bookIndex].chapters;
-
     return Card(
-        elevation: 6,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeInOut,
-          height: _isExpanded ? 400 : 72,
+      elevation: 6,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const BibleBrowserScreen()),
+        ),
+        child: Ink(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
             image: DecorationImage(
@@ -1923,209 +1790,30 @@ class _BibleBrowserCardState extends ConsumerState<_BibleBrowserCard> {
               opacity: theme.cardOpacity,
             ),
           ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(16),
-            child: Column(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+            child: Row(
               children: [
-                // Header
-                GestureDetector(
-                  onTap: _toggleExpand,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 20, vertical: 16),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.menu_book,
-                            size: 28, color: Color(0xFF5C6B4A)),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Text(
-                            'Open Bible',
-                            style: TextStyle(
-                              fontFamily: 'Georgia',
-                              fontSize: 22,
-                              color: theme.cardTextColor,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                        AnimatedRotation(
-                          turns: _isExpanded ? 0.5 : 0,
-                          duration: const Duration(milliseconds: 300),
-                          child: Icon(Icons.expand_more,
-                              color: theme.cardTextColor.withValues(alpha: 0.6)),
-                        ),
-                      ],
+                const Icon(Icons.menu_book, size: 28, color: Color(0xFFB85840)),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Text(
+                    'Open Bible',
+                    style: TextStyle(
+                      fontFamily: 'Georgia',
+                      fontSize: 22,
+                      color: theme.cardTextColor,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                 ),
-
-                // Expanded content
-                if (_isExpanded) ...[
-                  // OT / NT toggle
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: Row(
-                      children: BibleTestament.values.map((t) {
-                        final selected = _testament == t;
-                        return Expanded(
-                          child: GestureDetector(
-                            onTap: () => _setTestament(t),
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 200),
-                              margin:
-                                  const EdgeInsets.symmetric(horizontal: 4),
-                              padding:
-                                  const EdgeInsets.symmetric(vertical: 8),
-                              decoration: BoxDecoration(
-                                color: selected
-                                    ? theme.accentColor
-                                    : theme.cardTextColor.withValues(alpha: 0.08),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Text(
-                                t == BibleTestament.ot
-                                    ? 'Old Testament'
-                                    : 'New Testament',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: selected
-                                      ? Colors.white
-                                      : theme.cardTextColor,
-                                  fontWeight: selected
-                                      ? FontWeight.w600
-                                      : FontWeight.normal,
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                  ),
-
-                  const SizedBox(height: 8),
-
-                  // Rollers
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: ListWheelScrollView.useDelegate(
-                            controller: _groupCtrl,
-                            itemExtent: 40,
-                            diameterRatio: 1.4,
-                            overAndUnderCenterOpacity: 0.3,
-                            physics: const FixedExtentScrollPhysics(),
-                            onSelectedItemChanged: _onGroupChanged,
-                            childDelegate: ListWheelChildBuilderDelegate(
-                              childCount: groups.length,
-                              builder: (_, i) => Center(
-                                child: Text(
-                                  groups[i].displayName,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontFamily: 'Georgia',
-                                    fontSize: 13,
-                                    color: theme.cardTextColor,
-                                    fontWeight: i == _groupIndex
-                                        ? FontWeight.w600
-                                        : FontWeight.normal,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        Container(width: 1, color: theme.cardTextColor.withValues(alpha: 0.15)),
-                        Expanded(
-                          child: ListWheelScrollView.useDelegate(
-                            controller: _bookCtrl,
-                            itemExtent: 40,
-                            diameterRatio: 1.4,
-                            overAndUnderCenterOpacity: 0.3,
-                            physics: const FixedExtentScrollPhysics(),
-                            onSelectedItemChanged: _onBookChanged,
-                            childDelegate: ListWheelChildBuilderDelegate(
-                              childCount: books.length,
-                              builder: (_, i) => Center(
-                                child: Text(
-                                  books[i].name,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontFamily: 'Georgia',
-                                    fontSize: 13,
-                                    color: theme.cardTextColor,
-                                    fontWeight: i == _bookIndex
-                                        ? FontWeight.w600
-                                        : FontWeight.normal,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        Container(width: 1, color: theme.cardTextColor.withValues(alpha: 0.15)),
-                        Expanded(
-                          child: ListWheelScrollView.useDelegate(
-                            controller: _chapterCtrl,
-                            itemExtent: 40,
-                            diameterRatio: 1.4,
-                            overAndUnderCenterOpacity: 0.3,
-                            physics: const FixedExtentScrollPhysics(),
-                            onSelectedItemChanged: _onChapterChanged,
-                            childDelegate: ListWheelChildBuilderDelegate(
-                              childCount: chapterCount,
-                              builder: (_, i) => Center(
-                                child: Text(
-                                  '${i + 1}',
-                                  style: TextStyle(
-                                    fontFamily: 'Georgia',
-                                    fontSize: 15,
-                                    color: theme.cardTextColor,
-                                    fontWeight: i == _chapterIndex
-                                        ? FontWeight.w600
-                                        : FontWeight.normal,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  // Read button
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        onPressed: () => _openPassage(context),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: theme.accentColor,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12)),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                        ),
-                        child: const Text(
-                          'Read',
-                          style: TextStyle(
-                              fontFamily: 'Georgia',
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+                Icon(Icons.chevron_right,
+                    color: theme.cardTextColor.withValues(alpha: 0.6)),
               ],
             ),
           ),
         ),
+      ),
     );
   }
 }

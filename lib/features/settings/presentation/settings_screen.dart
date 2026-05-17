@@ -244,7 +244,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     style: TextStyle(fontSize: 13, color: Colors.grey[600]),
                   ),
                   value: ref.watch(appSettingsProvider).showQuickStart,
-                  activeThumbColor: const Color(0xFF5C6B4A),
+                  activeThumbColor: const Color(0xFFB85840),
                   onChanged: (v) =>
                       ref.read(appSettingsProvider.notifier).setShowQuickStart(v),
                 ),
@@ -263,7 +263,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     style: TextStyle(fontSize: 13, color: Colors.grey[600]),
                   ),
                   value: ref.watch(appSettingsProvider).showReadAloud,
-                  activeThumbColor: const Color(0xFF5C6B4A),
+                  activeThumbColor: const Color(0xFFB85840),
                   onChanged: (v) =>
                       ref.read(appSettingsProvider.notifier).setShowReadAloud(v),
                 ),
@@ -499,7 +499,7 @@ class _ThemeCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(10),
             border: Border.all(
               color: isSelected
-                  ? const Color(0xFF5C6B4A)
+                  ? const Color(0xFFB85840)
                   : Colors.grey[300]!,
               width: isSelected ? 2.5 : 1.0,
             ),
@@ -526,7 +526,7 @@ class _ThemeCard extends StatelessWidget {
                       width: 18,
                       height: 18,
                       decoration: const BoxDecoration(
-                        color: Color(0xFF5C6B4A),
+                        color: Color(0xFFB85840),
                         shape: BoxShape.circle,
                       ),
                       child: const Icon(
@@ -546,7 +546,7 @@ class _ThemeCard extends StatelessWidget {
           style: TextStyle(
             fontSize: 11,
             color: isSelected
-                ? const Color(0xFF5C6B4A)
+                ? const Color(0xFFB85840)
                 : Colors.grey[600],
             fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
           ),
