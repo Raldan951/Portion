@@ -2,14 +2,14 @@
 *Loads when this project is open in VSCode. Wiki is the source of truth for state, decisions, and architecture.*
 
 ## Current State
-Build 44 — live on TestFlight (iOS + macOS).
+Build 46 — live on TestFlight (iOS + macOS).
 **Next:** App Store listing, GitHub Pages (privacy policy + support URL), launch screen replacement.
 
 Full state and open questions: `wiki/projects/Portion.md`
 
 ## Workspace
-Always open: `/Volumes/OWC_Envoy_Ultra/Projects/BibleJournal-V2/Flutter-UI/`
-Do NOT open the parent folder (BibleJournal-V2/) mid-session — it breaks the Claude Code session.
+Always open: `/Volumes/OWC_Envoy_Ultra/Projects/Portion/Flutter-UI/`
+Do NOT open the parent folder (Portion/) mid-session — it breaks the Claude Code session.
 
 ## Build Process
 1. Bump `version` in `pubspec.yaml` (e.g. `1.0.0+45`)

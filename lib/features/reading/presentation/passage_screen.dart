@@ -133,6 +133,12 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
         _tailChapter = anchorChapter;
         _initialLoading = false;
       });
+      final targetVerse = widget.reference.verse;
+      if (targetVerse != null && targetVerse > 1) {
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _scrollToVerse(anchorBook, anchorChapter, targetVerse),
+        );
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -407,22 +413,59 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
     );
   }
 
-  void _jumpToBookmark(int slot) {
-    final bm = ref.read(bookmarksProvider)[slot];
-    if (bm == null) return;
-    final book = kBibleBooks[bm.absoluteBookIndex].name;
-    final key = _chapterHeadingKeys['$book.${bm.chapter}'];
+  void _scrollToVerse(String book, int chapter, int verse, [int retries = 3]) {
+    if (!mounted || retries <= 0) return;
+    final key = _verseKeys['$book.$chapter.$verse'];
     final ctx = key?.currentContext;
     if (ctx != null) {
       Scrollable.ensureVisible(
         ctx,
         alignment: 0.0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+      );
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _scrollToVerse(book, chapter, verse, retries - 1),
+      );
+    }
+  }
+
+  void _jumpToBookmark(int slot) {
+    final bm = ref.read(bookmarksProvider)[slot];
+    if (bm == null) return;
+    final book = kBibleBooks[bm.absoluteBookIndex].name;
+
+    // Verse key present — scroll directly to the saved verse.
+    final verseKey = _verseKeys['$book.${bm.chapter}.${bm.verse}'];
+    if (verseKey?.currentContext != null) {
+      Scrollable.ensureVisible(
+        verseKey!.currentContext!,
+        alignment: 0.0,
         duration: const Duration(milliseconds: 400),
         curve: Curves.easeInOut,
       );
-    } else {
-      _loadFromAnchor(book, bm.chapter);
+      return;
     }
+
+    // Chapter in buffer but verse not yet lazily built — scroll to heading,
+    // then retry for the verse once layout has run.
+    final headingKey = _chapterHeadingKeys['$book.${bm.chapter}'];
+    if (headingKey?.currentContext != null) {
+      Scrollable.ensureVisible(
+        headingKey!.currentContext!,
+        alignment: 0.0,
+        duration: const Duration(milliseconds: 400),
+        curve: Curves.easeInOut,
+      );
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _scrollToVerse(book, bm.chapter, bm.verse),
+      );
+      return;
+    }
+
+    // Chapter not in buffer — reload and scroll to verse after load.
+    _loadFromAnchor(book, bm.chapter, targetVerse: bm.verse);
   }
 
   void _setBookmark(int slot) {
@@ -439,7 +482,8 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
     HapticFeedback.mediumImpact();
   }
 
-  Future<void> _loadFromAnchor(String book, int chapter) async {
+  Future<void> _loadFromAnchor(String book, int chapter,
+      {int targetVerse = 1}) async {
     if (_scrollController.hasClients) _scrollController.jumpTo(0);
     setState(() {
       _forwardEntries = [];
@@ -467,6 +511,11 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
         _verses = verses;
         _initialLoading = false;
       });
+      if (targetVerse > 1) {
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _scrollToVerse(book, chapter, targetVerse),
+        );
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {

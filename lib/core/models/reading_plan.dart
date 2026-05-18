@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 class BibleReference {
   final String book;
   final int chapter;
+  final int? verse;        // set when opening at a specific verse (e.g. bookmark jump)
   final int? chapterEnd;   // set for ranges like 'Psalm 108-109'
   final String? verseRange; // set for verse-level refs like '1-24' or '1-28:19'
   final String display;    // original display text, e.g. 'Deuteronomy 27:1-28:19'
@@ -16,6 +17,7 @@ class BibleReference {
   const BibleReference({
     required this.book,
     required this.chapter,
+    this.verse,
     this.chapterEnd,
     this.verseRange,
     required this.display,

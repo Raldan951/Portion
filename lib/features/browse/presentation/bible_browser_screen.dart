@@ -23,6 +23,7 @@ class _BibleBrowserScreenState extends ConsumerState<BibleBrowserScreen> {
   BibleTestament _testament = BibleTestament.ot;
   int _bookIndex = 0;
   int _chapterIndex = 0;
+  int? _targetVerse;
 
 
   List<BibleGroup> get _groups =>
@@ -42,6 +43,7 @@ class _BibleBrowserScreenState extends ConsumerState<BibleBrowserScreen> {
       _testament = t;
       _bookIndex = 0;
       _chapterIndex = 0;
+      _targetVerse = null;
     });
   }
 
@@ -49,12 +51,14 @@ class _BibleBrowserScreenState extends ConsumerState<BibleBrowserScreen> {
     setState(() {
       _bookIndex = i.clamp(0, _allBooks.length - 1);
       _chapterIndex = 0;
+      _targetVerse = null;
     });
   }
 
   void _onChapterChanged(int i) {
     setState(() {
       _chapterIndex = i.clamp(0, _allBooks[_bookIndex].chapters - 1);
+      _targetVerse = null;
     });
   }
 
@@ -65,6 +69,7 @@ class _BibleBrowserScreenState extends ConsumerState<BibleBrowserScreen> {
       setState(() {
         _bookIndex = firstBook;
         _chapterIndex = 0;
+        _targetVerse = null;
       });
     }
   }
@@ -120,6 +125,7 @@ class _BibleBrowserScreenState extends ConsumerState<BibleBrowserScreen> {
       _testament = testament;
       _bookIndex = booksForTestament.indexOf(book);
       _chapterIndex = bm.chapter - 1;
+      _targetVerse = bm.verse > 1 ? bm.verse : null;
     });
   }
 
@@ -135,6 +141,7 @@ class _BibleBrowserScreenState extends ConsumerState<BibleBrowserScreen> {
     final bibleRef = BibleReference(
       book: book.name,
       chapter: _chapterIndex + 1,
+      verse: _targetVerse,
       display: '${book.name} ${_chapterIndex + 1}',
     );
     Navigator.of(context).push(
