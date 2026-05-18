@@ -477,7 +477,7 @@ class _TappableReading extends ConsumerWidget {
           Navigator.of(context).push(
             MaterialPageRoute(
               builder: (_) =>
-                  PassageScreen(reference: reference, translation: translation),
+                  PassageScreen(reference: reference, translation: translation, freeScroll: false),
             ),
           );
         }

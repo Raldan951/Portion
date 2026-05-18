@@ -29,7 +29,7 @@ class UserManualScreen extends StatelessWidget {
           _ManualSection(
             title: 'WHAT IS THIS?',
             body:
-                'A quiet reading companion built around the M\'Cheyne plan — four passages a day, calibrated to the church calendar. Open it, read, write what moves you, close it. That\'s the whole idea.\n\nThink of it as a desk you return to each morning.',
+                'A quiet reading companion built around structured Bible reading plans — four passages a day, calibrated to the church calendar. Open it, read, write what moves you, close it. That\'s the whole idea.\n\nWhen you want to read outside the plan, Open Bible lets you browse freely — any book, any chapter, any verse.\n\nThink of it as a desk you return to each morning.',
           ),
           _ManualSection(
             title: 'GETTING STARTED',
@@ -45,6 +45,16 @@ class UserManualScreen extends StatelessWidget {
             title: 'PICKING UP WHERE YOU LEFT OFF',
             body:
                 'Been away for a few days? Navigate back to the last day you read and tap Sync Plan at the bottom of the reading card — you\'ll land on today with those readings waiting.',
+          ),
+          _ManualSection(
+            title: 'OPEN BIBLE',
+            body:
+                'Tap the open-book icon in the header to browse any chapter freely — outside your reading plan.\n\nUse the three knurled dials to navigate: drag left or right across the roller to move through Books, Chapters, or Sections. The dial clicks one step at a time with a haptic response. Tap Read when you\'ve found your passage.\n\nNote: Open Bible requires KJV or BSB. If you have Logos set as your translation, switch to KJV or BSB first — the screen will prompt you.',
+          ),
+          _ManualSection(
+            title: 'BOOKMARKS',
+            body:
+                'Bookmarks save your place at the exact verse — not just the chapter top. There are five colored slots that persist across sessions and sync to your other devices via iCloud.\n\nFrom the reading screen: tap the thin strip on the right edge to open the bookmark panel. Long-press any slot to save the verse you\'re currently reading. Tap a saved bookmark to jump straight to it.\n\nFrom Open Bible: the five bookmark slots appear at the bottom of the selector. Long-press an empty slot to save your current position. Tap a lit slot to jump to that location — the dials will move to match, then tap Read to open the passage at that verse. Long-press a saved bookmark to clear it.\n\nA bookmark remembers book, chapter, and verse. When you jump to it, the screen scrolls to land on the saved verse.',
           ),
           _ManualSection(
             title: 'CLIPPING VERSES',

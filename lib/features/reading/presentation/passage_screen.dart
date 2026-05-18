@@ -22,10 +22,15 @@ class PassageScreen extends ConsumerStatefulWidget {
   final BibleReference reference;
   final BibleTranslation translation;
 
+  /// When false, only the chapters in [reference] are shown — no infinite scroll.
+  /// Set to false for reading-plan passages; true (default) for free browsing.
+  final bool freeScroll;
+
   const PassageScreen({
     super.key,
     required this.reference,
     required this.translation,
+    this.freeScroll = true,
   });
 
   @override
@@ -109,6 +114,35 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
       final service = ref.read(bibleDatabaseServiceProvider);
       final anchorBook = widget.reference.book;
       final anchorChapter = widget.reference.chapter;
+
+      if (!widget.freeScroll) {
+        // Bounded mode: load exactly the referenced chapters, nothing beyond.
+        final endChapter = widget.reference.chapterEnd ?? anchorChapter;
+        final chapterVerses = await Future.wait([
+          for (var ch = anchorChapter; ch <= endChapter; ch++)
+            service.getChapter(widget.translation, anchorBook, ch),
+        ]);
+        if (!mounted) return;
+        final allVerses = chapterVerses.expand((v) => v).toList();
+        setState(() {
+          _forwardEntries = _buildEntries(allVerses);
+          _backwardEntries = [];
+          _verses = allVerses;
+          _headBook = anchorBook;
+          _headChapter = anchorChapter;
+          _tailBook = anchorBook;
+          _tailChapter = endChapter;
+          _initialLoading = false;
+        });
+        final targetVerse = widget.reference.verse;
+        if (targetVerse != null && targetVerse > 1) {
+          WidgetsBinding.instance.addPostFrameCallback(
+            (_) => _scrollToVerse(anchorBook, anchorChapter, targetVerse),
+          );
+        }
+        return;
+      }
+
       final prev = BibleDatabaseService.prevChapter(anchorBook, anchorChapter);
 
       // Fetch anchor + one chapter behind in parallel so backward scrolling
@@ -150,6 +184,10 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
 
   void _onScroll() {
     if (!_scrollController.hasClients) return;
+    if (!widget.freeScroll) {
+      _updateVisibleVerse();
+      return;
+    }
     final pos = _scrollController.position;
     // minScrollExtent is negative (= negative total height of backward sliver).
     // pos.pixels - pos.minScrollExtent is the distance from the backward edge.

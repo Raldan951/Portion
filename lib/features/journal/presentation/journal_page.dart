@@ -399,6 +399,7 @@ class _ReadingChipsRow extends ConsumerWidget {
                           builder: (_) => PassageScreen(
                             reference: reading,
                             translation: translation,
+                            freeScroll: false,
                           ),
                         ),
                       );
