@@ -5,12 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/models/bible_translation.dart';
 import '../../../core/models/founding_doc.dart';
 import '../../../core/services/icloud_service.dart';
 import 'user_manual_screen.dart';
 import '../../../core/models/journal_theme.dart';
 import '../../../core/providers/founding_docs_provider.dart';
 import '../../../core/providers/journal_providers.dart';
+import '../../../core/providers/translation_provider.dart';
 import '../../../core/providers/journal_share_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../core/providers/theme_provider.dart';
@@ -271,6 +273,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ),
           const SizedBox(height: 24),
+          _SectionHeader('Logos'),
+          _LogosSettings(),
+          const SizedBox(height: 24),
           _SectionHeader('Founding Documents'),
           _FoundingDocsSettings(),
           const SizedBox(height: 24),
@@ -342,6 +347,49 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           const SizedBox(height: 16),
         ],
+      ),
+    );
+  }
+}
+
+class _LogosSettings extends ConsumerWidget {
+  const _LogosSettings();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final enabled = ref.watch(logosEnabledProvider);
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey[200]!),
+      ),
+      child: SwitchListTile(
+        title: const Text(
+          'Show Logos translation',
+          style: TextStyle(
+            fontSize: 15,
+            color: Color(0xFF2C2C2C),
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        subtitle: Text(
+          'Adds Logos to the translation picker (requires Logos app)',
+          style: TextStyle(fontSize: 13, color: Colors.grey[600]),
+        ),
+        value: enabled,
+        activeThumbColor: const Color(0xFFB85840),
+        onChanged: (v) {
+          ref.read(logosEnabledProvider.notifier).set(v);
+          if (!v) {
+            final current = ref.read(selectedTranslationProvider);
+            if (current.isExternal) {
+              ref.read(selectedTranslationProvider.notifier).select(
+                    BibleTranslation.kjv,
+                  );
+            }
+          }
+        },
       ),
     );
   }

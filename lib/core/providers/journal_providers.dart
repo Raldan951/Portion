@@ -33,6 +33,15 @@ final journalDocumentProvider = FutureProvider<JournalDocument?>((ref) async {
   return service.getDocument(dateKey);
 });
 
+/// Journal document for an explicit date — used by JournalPage for local
+/// date navigation that does not affect the global selectedDateProvider.
+final journalDocumentByDateProvider =
+    FutureProvider.family<JournalDocument?, DateTime>((ref, date) async {
+  final service = await ref.watch(journalServiceProvider.future);
+  final dateKey = DateFormat('yyyy-MM-dd').format(date);
+  return service.getDocument(dateKey);
+});
+
 /// Watches the journal directory for file changes (e.g. iCloud syncing a
 /// new or updated .md file). Fires a [FileSystemEvent] for every change to
 /// a .md file. Consumers listen and invalidate [journalDocumentProvider] so

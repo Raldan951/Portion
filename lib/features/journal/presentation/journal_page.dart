@@ -5,24 +5,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../../core/models/reading_plan.dart';
-import '../../../core/providers/date_provider.dart';
 import '../../../core/providers/journal_providers.dart';
 import '../../../core/providers/journal_share_provider.dart';
 import '../../../core/services/journal_service.dart';
-import '../../../core/providers/reading_providers.dart';
-import '../../../core/providers/translation_provider.dart';
-import '../../../core/services/bible_link_service.dart';
-import '../../reading/presentation/passage_screen.dart';
 
 /// Full-screen journal page for a single day.
 ///
 /// Styled as an open notebook — cream background, ruled horizontal lines,
 /// left margin rule, Georgia serif. Auto-saves 300 ms after the last keystroke.
 ///
-/// Reading chips at the top let the user open any of the day's passages
-/// directly from within the journal. Clipped passages (enqueued by
-/// PassageScreen via [clipQueueProvider]) are inserted at the cursor.
+/// Date navigation (Row 2 of the AppBar) is local to this page and does not
+/// affect the global selectedDateProvider or the reading plan.
+///
+/// Clipped passages (enqueued by PassageScreen via [clipQueueProvider]) are
+/// inserted at the cursor when the page opens or while it is already open.
 class JournalPage extends ConsumerStatefulWidget {
   const JournalPage({super.key});
 
@@ -36,10 +32,18 @@ class _JournalPageState extends ConsumerState<JournalPage> {
   Timer? _debounce;
   bool _initialized = false;
   bool _hasContent = false;
+  DateTime _journalDate = DateTime.now();
 
   // Cached so dispose() can save without accessing ref after unmount.
   JournalService? _cachedService;
   String? _cachedDateKey;
+
+  bool get _isToday {
+    final now = DateTime.now();
+    return _journalDate.year == now.year &&
+        _journalDate.month == now.month &&
+        _journalDate.day == now.day;
+  }
 
   @override
   void initState() {
@@ -49,9 +53,6 @@ class _JournalPageState extends ConsumerState<JournalPage> {
 
   @override
   void dispose() {
-    // On macOS the window can be closed (Cmd+W / red button) without going
-    // through the AppBar back handler. Flush any pending debounce save now
-    // using the cached service so the text isn't lost.
     if ((_debounce?.isActive ?? false) &&
         _cachedService != null &&
         _cachedDateKey != null) {
@@ -78,19 +79,14 @@ class _JournalPageState extends ConsumerState<JournalPage> {
   Future<void> _saveNow() async {
     final body = _controller.text;
     try {
-      // Use cached service/dateKey if available so this works even after pop.
       final service = _cachedService ??
           (mounted ? await ref.read(journalServiceProvider.future) : null);
       if (service == null) return;
-      final dateKey = _cachedDateKey ??
-          (mounted
-              ? DateFormat('yyyy-MM-dd').format(ref.read(selectedDateProvider))
-              : null);
-      if (dateKey == null) return;
+      final dateKey = _cachedDateKey ?? DateFormat('yyyy-MM-dd').format(_journalDate);
       _cachedService = service;
       _cachedDateKey = dateKey;
       await service.upsertDocument(dateKey, body);
-      if (mounted) ref.invalidate(journalDocumentProvider);
+      if (mounted) ref.invalidate(journalDocumentByDateProvider(_journalDate));
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -100,20 +96,60 @@ class _JournalPageState extends ConsumerState<JournalPage> {
     }
   }
 
+  Future<void> _saveCurrentDate() async {
+    _debounce?.cancel();
+    final service = _cachedService ??
+        (mounted ? await ref.read(journalServiceProvider.future) : null);
+    if (service == null || !mounted) return;
+    final dateKey = DateFormat('yyyy-MM-dd').format(_journalDate);
+    await service.upsertDocument(dateKey, _controller.text);
+    _cachedService = service;
+  }
+
+  Future<void> _goBack() async {
+    await _saveCurrentDate();
+    if (!mounted) return;
+    setState(() {
+      _initialized = false;
+      _journalDate = _journalDate.subtract(const Duration(days: 1));
+      _cachedDateKey = DateFormat('yyyy-MM-dd').format(_journalDate);
+    });
+  }
+
+  Future<void> _goForward() async {
+    if (_isToday) return;
+    await _saveCurrentDate();
+    if (!mounted) return;
+    setState(() {
+      _initialized = false;
+      _journalDate = _journalDate.add(const Duration(days: 1));
+      _cachedDateKey = DateFormat('yyyy-MM-dd').format(_journalDate);
+    });
+  }
+
+  Future<void> _goToToday() async {
+    if (_isToday) return;
+    await _saveCurrentDate();
+    if (!mounted) return;
+    final today = DateTime.now();
+    setState(() {
+      _initialized = false;
+      _journalDate = DateTime(today.year, today.month, today.day);
+      _cachedDateKey = DateFormat('yyyy-MM-dd').format(_journalDate);
+    });
+  }
+
   void _insertClip(String clipText) {
     final current = _controller.text;
     final sel = _controller.selection;
     final insertAt =
         sel.isValid && sel.baseOffset >= 0 ? sel.baseOffset : current.length;
-
-    // Ensure two newlines before the clip if we're mid-document
     final before = current.substring(0, insertAt);
     final after = current.substring(insertAt);
     final prefix =
         (before.isNotEmpty && !before.endsWith('\n\n')) ? '\n\n' : '';
     const suffix = '\n\n';
     final insertion = prefix + clipText + suffix;
-
     _controller.value = TextEditingValue(
       text: before + insertion + after,
       selection: TextSelection.collapsed(offset: insertAt + insertion.length),
@@ -148,14 +184,12 @@ class _JournalPageState extends ConsumerState<JournalPage> {
   Future<void> _shareEntry(String dateLabel) async {
     final text = _controller.text.trim();
     if (text.isEmpty) return;
-
     var dest = ref.read(journalShareDestinationProvider);
     if (dest == null) {
       dest = await _pickDestination();
       if (dest == null) return;
       await ref.read(journalShareDestinationProvider.notifier).select(dest);
     }
-
     final Uri uri;
     if (dest == JournalShareDestination.email) {
       final subject = Uri.encodeComponent('Journal — $dateLabel');
@@ -165,7 +199,6 @@ class _JournalPageState extends ConsumerState<JournalPage> {
       final body = Uri.encodeComponent(text);
       uri = Uri.parse('sms:?body=$body');
     }
-
     if (!await launchUrl(uri)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -177,31 +210,20 @@ class _JournalPageState extends ConsumerState<JournalPage> {
 
   @override
   Widget build(BuildContext context) {
-    final docAsync = ref.watch(journalDocumentProvider);
-    final selectedDate = ref.watch(selectedDateProvider);
-    final schedule = ref.watch(todaysScheduleProvider);
-    final dateLabel = DateFormat('EEE, MMM d').format(selectedDate);
+    final docAsync = ref.watch(journalDocumentByDateProvider(_journalDate));
+    final dateLabel = DateFormat('EEE, MMM d').format(_journalDate);
+    final fullDateLabel = DateFormat('EEEE, MMMM d, y').format(_journalDate);
 
-    // Initialise the controller once, when the document first resolves.
-    // Uses addPostFrameCallback so we never mutate controller or provider
-    // state during a build frame (illegal in Flutter and silently breaks
-    // things like clip insertion and auto-save).
     if (!_initialized) {
       docAsync.whenData((doc) {
         if (_initialized) return;
-        _initialized = true; // set immediately so re-builds don't re-enter
+        _initialized = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
-          // Remove listener before programmatic set so _onTextChanged
-          // does not fire (which would start an auto-save of empty text).
           _controller.removeListener(_onTextChanged);
-          // New entries get a date header; existing entries load as-is.
           _controller.text = doc?.body ?? '# $dateLabel\n\n';
           _controller.addListener(_onTextChanged);
-          setState(() {
-            _hasContent = _controller.text.trim().isNotEmpty;
-          });
-          // Drain any clip that was queued before the page opened.
+          setState(() => _hasContent = _controller.text.trim().isNotEmpty);
           final pending = ref.read(clipQueueProvider);
           if (pending != null) {
             _insertClip(pending);
@@ -211,8 +233,6 @@ class _JournalPageState extends ConsumerState<JournalPage> {
       });
     }
 
-    // React to clips enqueued while the page is already open (e.g. user
-    // opened PassageScreen from the reading chips and clipped back here).
     ref.listen<String?>(clipQueueProvider, (_, clip) {
       if (clip != null) {
         _insertClip(clip);
@@ -232,28 +252,13 @@ class _JournalPageState extends ConsumerState<JournalPage> {
             _debounce?.cancel();
             FocusScope.of(context).unfocus();
             final navigator = Navigator.of(context);
-            // Use cached service, or fall back to the already-resolved
-            // provider value (synchronous — never hangs).
-            final service = _cachedService ??
-                ref.read(journalServiceProvider).when(
-                  data: (s) => s,
-                  loading: () => null,
-                  error: (_, _) => null,
-                );
-            final dateKey = _cachedDateKey ??
-                DateFormat('yyyy-MM-dd')
-                    .format(ref.read(selectedDateProvider));
-            if (service != null) {
-              try {
-                await service.upsertDocument(dateKey, _controller.text);
-              } catch (_) {}
-            }
+            await _saveCurrentDate();
             navigator.pop();
           },
         ),
-        title: Text(
-          dateLabel,
-          style: const TextStyle(
+        title: const Text(
+          'Journal',
+          style: TextStyle(
             fontFamily: 'Georgia',
             fontSize: 17,
             fontWeight: FontWeight.w600,
@@ -281,134 +286,102 @@ class _JournalPageState extends ConsumerState<JournalPage> {
           IconButton(
             icon: Icon(
               Icons.ios_share,
-              color: _hasContent
-                  ? const Color(0xFF2C3A2A)
-                  : Colors.grey[300],
+              color: _hasContent ? const Color(0xFF2C3A2A) : Colors.grey[300],
             ),
             onPressed: _hasContent ? () => _shareEntry(dateLabel) : null,
             tooltip: 'Share entry',
           ),
         ],
-      ),
-      body: Column(
-        children: [
-          // Reading chips — tap any passage to open it, then clip back
-          if (schedule != null) _ReadingChipsRow(schedule: schedule),
-          const Divider(height: 1, thickness: 1, color: Color(0xFFD4C5A9)),
-
-          // The journal page itself
-          Expanded(
-            child: SingleChildScrollView(
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              child: Stack(
-                children: [
-                  // Ruled paper background — fills whatever height the text needs
-                  Positioned.fill(
-                    child: CustomPaint(painter: _RuledLinePainter()),
-                  ),
-
-                  // Writing area — transparent over the ruled paper
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(64, 14, 24, 120),
-                    child: TextField(
-                      controller: _controller,
-                      undoController: _undoController,
-                      autofocus: true,
-                      maxLines: null,
-                      minLines: 32,
-                      style: const TextStyle(
-                        fontFamily: 'Georgia',
-                        fontSize: 17,
-                        height: 1.88,
-                        color: Color(0xFF2C2C2C),
-                      ),
-                      decoration: const InputDecoration(
-                        hintText: 'Begin writing\u2026',
-                        hintStyle: TextStyle(
-                          fontFamily: 'Georgia',
-                          fontSize: 17,
-                          color: Color(0xFFB8A898),
-                          fontStyle: FontStyle.italic,
-                        ),
-                        border: InputBorder.none,
-                        filled: false,
-                        isDense: true,
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                      cursorColor: const Color(0xFFB85840),
-                      cursorWidth: 1.5,
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(40),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+            child: Row(
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.chevron_left,
+                      color: Color(0xFF2C3A2A)),
+                  onPressed: _goBack,
+                  tooltip: 'Previous day',
+                ),
+                Expanded(
+                  child: Text(
+                    fullDateLabel,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontFamily: 'Georgia',
+                      fontSize: 13,
+                      color: Color(0xFF2C3A2A),
                     ),
                   ),
+                ),
+                if (!_isToday) ...[
+                  IconButton(
+                    icon: const Icon(Icons.chevron_right,
+                        color: Color(0xFF2C3A2A)),
+                    onPressed: _goForward,
+                    tooltip: 'Next day',
+                  ),
+                  TextButton(
+                    onPressed: _goToToday,
+                    style: TextButton.styleFrom(
+                      foregroundColor: const Color(0xFFB85840),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: const TextStyle(
+                        fontFamily: 'Georgia',
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    child: const Text('Today'),
+                  ),
                 ],
-              ),
+              ],
             ),
           ),
-        ],
+        ),
       ),
-    );
-  }
-}
-
-// ── Reading chips ─────────────────────────────────────────────────────────────
-
-/// Horizontal row of tappable chips — one per passage in today's readings.
-/// Tapping opens PassageScreen; returning from it drops any clip into the page.
-class _ReadingChipsRow extends ConsumerWidget {
-  final DailySchedule schedule;
-
-  const _ReadingChipsRow({required this.schedule});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final translation = ref.watch(selectedTranslationProvider);
-    final allReadings = schedule.allReadings;
-
-    return Container(
-      color: const Color(0xFFFAF7F0),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: allReadings.map((reading) {
-            return Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: ActionChip(
-                avatar: const Icon(
-                  Icons.menu_book_outlined,
-                  size: 14,
-                  color: Color(0xFFB85840),
+      body: SingleChildScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: CustomPaint(painter: _RuledLinePainter()),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(64, 14, 24, 120),
+              child: TextField(
+                controller: _controller,
+                undoController: _undoController,
+                autofocus: true,
+                maxLines: null,
+                minLines: 32,
+                style: const TextStyle(
+                  fontFamily: 'Georgia',
+                  fontSize: 17,
+                  height: 1.88,
+                  color: Color(0xFF2C2C2C),
                 ),
-                label: Text(
-                  reading.display,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: Color(0xFFB85840),
-                    fontWeight: FontWeight.w500,
+                decoration: const InputDecoration(
+                  hintText: 'Begin writing…',
+                  hintStyle: TextStyle(
+                    fontFamily: 'Georgia',
+                    fontSize: 17,
+                    color: Color(0xFFB8A898),
+                    fontStyle: FontStyle.italic,
                   ),
+                  border: InputBorder.none,
+                  filled: false,
+                  isDense: true,
+                  contentPadding: EdgeInsets.zero,
                 ),
-                backgroundColor: const Color(0xFFEFEADF),
-                side: const BorderSide(color: Color(0xFFB85840), width: 0.6),
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                onPressed: () async {
-                  if (translation.isExternal) {
-                    await BibleLinkService.openInLogos(reading);
-                  } else {
-                    if (context.mounted) {
-                      await Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => PassageScreen(
-                            reference: reading,
-                            translation: translation,
-                            freeScroll: false,
-                          ),
-                        ),
-                      );
-                    }
-                  }
-                },
+                cursorColor: const Color(0xFFB85840),
+                cursorWidth: 1.5,
               ),
-            );
-          }).toList(),
+            ),
+          ],
         ),
       ),
     );

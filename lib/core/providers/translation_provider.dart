@@ -53,3 +53,27 @@ final selectedTranslationProvider =
     NotifierProvider<TranslationNotifier, BibleTranslation>(
   TranslationNotifier.new,
 );
+
+class LogosEnabledNotifier extends Notifier<bool> {
+  static const _key = 'logos_enabled';
+
+  @override
+  bool build() {
+    _load();
+    return false;
+  }
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    state = prefs.getBool(_key) ?? false;
+  }
+
+  Future<void> set(bool value) async {
+    state = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_key, value);
+  }
+}
+
+final logosEnabledProvider =
+    NotifierProvider<LogosEnabledNotifier, bool>(LogosEnabledNotifier.new);

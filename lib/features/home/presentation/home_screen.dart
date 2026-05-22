@@ -64,7 +64,10 @@ class HomeScreen extends ConsumerWidget {
           image: DecorationImage(
             image: AssetImage(theme.bgAsset),
             fit: BoxFit.cover,
-            opacity: 1.0,
+            colorFilter: ColorFilter.mode(
+              Colors.black.withValues(alpha: 0.25),
+              BlendMode.darken,
+            ),
           ),
         ),
         child: SafeArea(
@@ -131,7 +134,11 @@ class HomeScreen extends ConsumerWidget {
                   const SizedBox(height: 24),
                 ],
 
-                Card(
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 250),
+                  curve: Curves.easeOut,
+                  alignment: Alignment.topCenter,
+                  child: Card(
                   elevation: 6,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
@@ -159,9 +166,9 @@ class HomeScreen extends ConsumerWidget {
                             ),
                             const SizedBox(width: 24),
                             Text(
-                              'Reading',
+                              'Daily Reading',
                               style: Theme.of(context).textTheme.headlineMedium
-                                  ?.copyWith(color: theme.cardTextColor),
+                                  ?.copyWith(color: theme.cardTextColor, fontFamily: 'Georgia'),
                             ),
                           ],
                         ),
@@ -181,8 +188,9 @@ class HomeScreen extends ConsumerWidget {
                                   Text(
                                     planName,
                                     style: TextStyle(
+                                      fontFamily: 'Georgia',
                                       fontSize: 13,
-                                      color: Colors.grey[600],
+                                      color: theme.cardTextColor.withValues(alpha: 0.85),
                                       fontStyle: FontStyle.italic,
                                     ),
                                   ),
@@ -190,7 +198,7 @@ class HomeScreen extends ConsumerWidget {
                                   Icon(
                                     Icons.swap_horiz,
                                     size: 14,
-                                    color: Colors.grey[500],
+                                    color: theme.cardTextColor.withValues(alpha: 0.85),
                                   ),
                                 ],
                               ),
@@ -201,8 +209,9 @@ class HomeScreen extends ConsumerWidget {
                             Text(
                               'Day ${schedule.day} of $totalDays',
                               style: TextStyle(
+                                fontFamily: 'Georgia',
                                 fontSize: 12,
-                                color: Colors.grey[500],
+                                color: theme.cardTextColor.withValues(alpha: 0.85),
                               ),
                             ),
                           ],
@@ -235,20 +244,13 @@ class HomeScreen extends ConsumerWidget {
                     ),
                   ),
                 ),
+                ),
 
                 const SizedBox(height: 32),
                 const _BibleBrowserCard(),
                 const SizedBox(height: 32),
 
-                Text(
-                  'Your Journal',
-                  style: Theme.of(context).textTheme.headlineMedium
-                      ?.copyWith(color: Colors.white),
-                ),
-                const SizedBox(height: 28),
                 const _JournalPreviewCard(),
-                const SizedBox(height: 20),
-                const _DateNavigator(compact: true),
 
                 if (ref.watch(foundingDocsEnabledProvider)) ...[
                   const SizedBox(height: 56),
@@ -280,7 +282,7 @@ class HomeScreen extends ConsumerWidget {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'build 46',
+                          'build 47',
                           style: TextStyle(
                             fontSize: 10,
                             color: Colors.white.withValues(alpha: 0.4),
@@ -418,9 +420,13 @@ class _TranslationSelector extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selected = ref.watch(selectedTranslationProvider);
+    final logosEnabled = ref.watch(logosEnabledProvider);
+    final translations = BibleTranslation.values
+        .where((t) => logosEnabled || !t.isExternal)
+        .toList();
 
     return SegmentedButton<BibleTranslation>(
-      segments: BibleTranslation.values.map((t) {
+      segments: translations.map((t) {
         return ButtonSegment<BibleTranslation>(
           value: t,
           label: Text(t.label),
@@ -498,16 +504,16 @@ class _TappableReading extends ConsumerWidget {
                 reference.display,
                 style: const TextStyle(
                   fontSize: 18,
-                  color: Color(0xFFB85840),
+                  color: Color(0xFF1A1A1A),
                   decoration: TextDecoration.underline,
-                  decorationColor: Color(0xFFB85840),
+                  decorationColor: Color(0xFF1A1A1A),
                 ),
               ),
               const SizedBox(width: 6),
               Icon(
                 translation.isExternal ? Icons.open_in_new : Icons.menu_book,
                 size: 14,
-                color: const Color(0xFFB85840),
+                color: const Color(0xFF1A1A1A),
               ),
             ],
           ),
@@ -517,89 +523,51 @@ class _TappableReading extends ConsumerWidget {
   }
 }
 
-/// Journal preview card on the home screen.
-///
-/// Shows the first few lines of today's document (or a prompt if empty).
+/// Journal entry card on the home screen.
 /// Tapping opens the full [JournalPage].
 class _JournalPreviewCard extends ConsumerWidget {
   const _JournalPreviewCard();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final docAsync = ref.watch(journalDocumentProvider);
-    final w = MediaQuery.of(context).size.width;
-
-    return GestureDetector(
-      onTap: () => Navigator.of(
-        context,
-      ).push(MaterialPageRoute(builder: (_) => const JournalPage())),
-      child: Card(
-        elevation: 4,
-        color: const Color(0xFFFAF7F0),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    final theme = ref.watch(journalThemeProvider);
+    return Card(
+      elevation: 6,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          image: DecorationImage(
+            image: AssetImage(theme.cardBgAsset),
+            fit: BoxFit.cover,
+            opacity: theme.cardOpacity,
+          ),
+        ),
         child: Padding(
-          padding: EdgeInsets.all(w < 600 ? 24.0 : 44.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(
-                    Icons.edit_note,
-                    color: Color(0xFFB85840),
-                    size: 26,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: docAsync.when(
-                      loading: () => const SizedBox.shrink(),
-                      error: (err, st) => const SizedBox.shrink(),
-                      data: (doc) {
-                        final text = doc?.body.trim() ?? '';
-                        if (text.isEmpty) {
-                          return const Text(
-                            'Tap to begin writing\u2026',
-                            style: TextStyle(
-                              fontFamily: 'Georgia',
-                              fontSize: 16,
-                              color: Color(0xFFB8A898),
-                              fontStyle: FontStyle.italic,
-                            ),
-                          );
-                        }
-                        final preview = text.length > 160
-                            ? '${text.substring(0, 160)}\u2026'
-                            : text;
-                        return Text(
-                          preview,
-                          style: const TextStyle(
-                            fontFamily: 'Georgia',
-                            fontSize: 15,
-                            color: Color(0xFF2C2C2C),
-                            height: 1.6,
-                          ),
-                          maxLines: 4,
-                          overflow: TextOverflow.ellipsis,
-                        );
-                      },
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          child: GestureDetector(
+            onTap: () => Navigator.of(context)
+                .push(MaterialPageRoute(builder: (_) => const JournalPage())),
+            behavior: HitTestBehavior.opaque,
+            child: Row(
+              children: [
+                const Icon(Icons.edit_note, size: 28, color: Color(0xFFB85840)),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Text(
+                    'Your Journal',
+                    style: TextStyle(
+                      fontFamily: 'Georgia',
+                      fontSize: 22,
+                      color: theme.cardTextColor,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              const Align(
-                alignment: Alignment.centerRight,
-                child: Text(
-                  'Open journal \u2192',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: Color(0xFFB85840),
-                    fontWeight: FontWeight.w600,
-                  ),
                 ),
-              ),
-            ],
+                Icon(Icons.chevron_right,
+                    color: theme.cardTextColor.withValues(alpha: 0.85)),
+              ],
+            ),
           ),
         ),
       ),
@@ -614,8 +582,7 @@ class _JournalPreviewCard extends ConsumerWidget {
 /// A pill appears when viewing a past date, a future date, or when a new
 /// calendar day has become available mid-session.
 class _DateNavigator extends ConsumerWidget {
-  const _DateNavigator({this.compact = false});
-  final bool compact;
+  const _DateNavigator();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -631,71 +598,47 @@ class _DateNavigator extends ConsumerWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            _NavArrow(
-              icon: Icons.chevron_left,
-              onTap: notifier.goBack,
-              compact: compact,
-            ),
+            _NavArrow(icon: Icons.chevron_left, onTap: notifier.goBack),
             Flexible(
               child: Column(
                 children: [
                   Text(
                     DateFormat('EEEE').format(date),
-                    style: compact
-                        ? const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
-                          )
-                        : Theme.of(context).textTheme.headlineMedium?.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                          ),
+                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                    ),
                     textAlign: TextAlign.center,
                   ),
-                  SizedBox(height: compact ? 2 : 4),
+                  const SizedBox(height: 4),
                   Text(
                     DateFormat('MMMM d, y').format(date),
-                    style: compact
-                        ? TextStyle(
-                            fontSize: 11,
-                            color: Colors.white.withValues(alpha: 0.8),
-                          )
-                        : Theme.of(context).textTheme.bodyLarge?.copyWith(
-                            color: Colors.white.withValues(alpha: 0.8),
-                          ),
+                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                      color: Colors.white.withValues(alpha: 0.8),
+                    ),
                     textAlign: TextAlign.center,
                   ),
                 ],
               ),
             ),
-            _NavArrow(
-              icon: Icons.chevron_right,
-              onTap: notifier.goForward,
-              compact: compact,
-            ),
+            _NavArrow(icon: Icons.chevron_right, onTap: notifier.goForward),
           ],
         ),
         if (!isToday || newDayAvailable) ...[
-          SizedBox(height: compact ? 8 : 16),
+          const SizedBox(height: 16),
           TextButton(
             onPressed: notifier.goToToday,
             style: TextButton.styleFrom(
               foregroundColor: const Color(0xFF3F2E1F),
               backgroundColor: Colors.white.withValues(alpha: 0.88),
-              padding: compact
-                  ? const EdgeInsets.symmetric(horizontal: 12, vertical: 4)
-                  : const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(20),
               ),
             ),
             child: Text(
               isFuture ? 'You\'re ahead — Return to Today' : 'Return to Today',
-              style: TextStyle(
-                fontSize: compact ? 10 : 13,
-                fontWeight: FontWeight.w600,
-              ),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
             ),
           ),
         ],
@@ -707,14 +650,13 @@ class _DateNavigator extends ConsumerWidget {
 class _NavArrow extends StatelessWidget {
   final IconData icon;
   final VoidCallback? onTap;
-  final bool compact;
 
-  const _NavArrow({required this.icon, this.onTap, this.compact = false});
+  const _NavArrow({required this.icon, this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    final size = compact ? 28.0 : 52.0;
-    final iconSize = compact ? 16.0 : 30.0;
+    const size = 52.0;
+    const iconSize = 30.0;
     // GestureDetector with opaque hit-testing is more reliable than
     // Material+InkWell inside a ScrollView on iOS — no gesture arena conflict.
     return GestureDetector(
@@ -1203,6 +1145,7 @@ class _FoundingDocsCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final theme = ref.watch(journalThemeProvider);
     final activeDoc = ref.watch(foundingDocsActiveProvider);
     final docsAsync = ref.watch(foundingDocsProvider);
     final bookmark = ref.watch(federalistBookmarkProvider);
@@ -1231,20 +1174,34 @@ class _FoundingDocsCard extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              children: [
-                const Icon(
-                  Icons.history_edu,
-                  size: 38,
-                  color: Color(0xFF9C7A5B),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => activeDoc == FoundingDocType.federalistPapers
+                      ? const FederalistReaderScreen()
+                      : DocSectionReaderScreen(docType: activeDoc),
                 ),
-                const SizedBox(width: 24),
-                Text(
-                  'Founding Docs',
-                  style: Theme.of(context).textTheme.headlineMedium
-                      ?.copyWith(color: Colors.white),
-                ),
-              ],
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.history_edu,
+                    size: 38,
+                    color: Color(0xFFB85840),
+                  ),
+                  const SizedBox(width: 24),
+                  Expanded(
+                    child: Text(
+                      'Founding Docs',
+                      style: Theme.of(context).textTheme.headlineMedium
+                          ?.copyWith(color: theme.cardTextColor, fontFamily: 'Georgia'),
+                    ),
+                  ),
+                  Icon(Icons.chevron_right,
+                      color: theme.cardTextColor.withValues(alpha: 0.85)),
+                ],
+              ),
             ),
             const SizedBox(height: 20),
 
@@ -1330,6 +1287,7 @@ class _FederalistCardBody extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final theme = ref.watch(journalThemeProvider);
     final preview = seg.paragraphs.isNotEmpty ? seg.paragraphs.first.text : '';
     final previewText = preview.length > 120
         ? '${preview.substring(0, 120)}…'
@@ -1350,8 +1308,9 @@ class _FederalistCardBody extends ConsumerWidget {
         Text(
           seg.author,
           style: TextStyle(
+            fontFamily: 'Georgia',
             fontSize: 12,
-            color: Colors.grey[600],
+            color: theme.cardTextColor.withValues(alpha: 0.85),
             fontStyle: FontStyle.italic,
           ),
         ),
@@ -1359,7 +1318,7 @@ class _FederalistCardBody extends ConsumerWidget {
           const SizedBox(height: 2),
           Text(
             'Part ${seg.segmentInPaper} of ${seg.totalInPaper}',
-            style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+            style: TextStyle(fontFamily: 'Georgia', fontSize: 11, color: theme.cardTextColor.withValues(alpha: 0.85)),
           ),
         ],
         const SizedBox(height: 10),
@@ -1368,53 +1327,34 @@ class _FederalistCardBody extends ConsumerWidget {
           style: TextStyle(
             fontFamily: 'Georgia',
             fontSize: 14,
-            color: Colors.grey[700],
+            color: theme.cardTextColor.withValues(alpha: 0.85),
             height: 1.5,
             fontStyle: FontStyle.italic,
           ),
         ),
         const SizedBox(height: 14),
-        Row(
-          children: [
-            GestureDetector(
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => const FederalistReaderScreen(),
+        Align(
+          alignment: Alignment.centerRight,
+          child: GestureDetector(
+            onTap: () => ref
+                .read(federalistBookmarkProvider.notifier)
+                .advance(totalSegments),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.check_circle_outline,
+                  size: 16,
+                  color: Color(0xFFB85840),
                 ),
-              ),
-              child: const Text(
-                'Read →',
-                style: TextStyle(
-                  fontSize: 15,
-                  color: Color(0xFF9C7A5B),
-                  fontWeight: FontWeight.w600,
-                  decoration: TextDecoration.underline,
-                  decorationColor: Color(0xFF9C7A5B),
+                const SizedBox(width: 4),
+                const Text(
+                  'Mark as read',
+                  style: TextStyle(fontSize: 13, color: Color(0xFFB85840)),
                 ),
-              ),
+              ],
             ),
-            const Spacer(),
-            GestureDetector(
-              onTap: () => ref
-                  .read(federalistBookmarkProvider.notifier)
-                  .advance(totalSegments),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.check_circle_outline,
-                    size: 16,
-                    color: Colors.grey[500],
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    'Mark as read',
-                    style: TextStyle(fontSize: 13, color: Colors.grey[600]),
-                  ),
-                ],
-              ),
-            ),
-          ],
+          ),
         ),
       ],
     );
@@ -1428,37 +1368,13 @@ class _ReferenceDocCardBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            docType.fullTitle,
-            style: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF3F2E1F),
-            ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        GestureDetector(
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => DocSectionReaderScreen(docType: docType),
-            ),
-          ),
-          child: const Text(
-            'Read →',
-            style: TextStyle(
-              fontSize: 15,
-              color: Color(0xFF9C7A5B),
-              fontWeight: FontWeight.w600,
-              decoration: TextDecoration.underline,
-              decorationColor: Color(0xFF9C7A5B),
-            ),
-          ),
-        ),
-      ],
+    return Text(
+      docType.fullTitle,
+      style: const TextStyle(
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+        color: Color(0xFF3F2E1F),
+      ),
     );
   }
 }
@@ -1776,22 +1692,22 @@ class _BibleBrowserCard extends ConsumerWidget {
     return Card(
       elevation: 6,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const BibleBrowserScreen()),
-        ),
-        child: Ink(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            image: DecorationImage(
-              image: AssetImage(theme.cardBgAsset),
-              fit: BoxFit.cover,
-              opacity: theme.cardOpacity,
-            ),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          image: DecorationImage(
+            image: AssetImage(theme.cardBgAsset),
+            fit: BoxFit.cover,
+            opacity: theme.cardOpacity,
           ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          child: GestureDetector(
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const BibleBrowserScreen()),
+            ),
+            behavior: HitTestBehavior.opaque,
             child: Row(
               children: [
                 const Icon(Icons.menu_book, size: 28, color: Color(0xFFB85840)),
@@ -1808,7 +1724,7 @@ class _BibleBrowserCard extends ConsumerWidget {
                   ),
                 ),
                 Icon(Icons.chevron_right,
-                    color: theme.cardTextColor.withValues(alpha: 0.6)),
+                    color: theme.cardTextColor.withValues(alpha: 0.85)),
               ],
             ),
           ),

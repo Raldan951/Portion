@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/models/bible_book.dart';
 import '../../../core/models/bible_bookmark.dart';
+import '../../../core/models/bible_translation.dart';
 import '../../../core/models/reading_plan.dart';
 import '../../../core/providers/bookmarks_provider.dart';
 import '../../../core/providers/theme_provider.dart';
@@ -192,37 +193,28 @@ class _BibleBrowserScreenState extends ConsumerState<BibleBrowserScreen> {
           children: [
             const SizedBox(height: 8),
 
-            // OT / NT toggle
+            // OT / NT + translation row
             Row(
-              children: BibleTestament.values.map((t) {
-                final selected = _testament == t;
-                return Expanded(
-                  child: GestureDetector(
-                    onTap: () => _setTestament(t),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      margin: const EdgeInsets.symmetric(horizontal: 4),
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      decoration: BoxDecoration(
-                        color: selected
-                            ? const Color(0xFFB85840)
-                            : Colors.black.withValues(alpha: 0.06),
-                        borderRadius: BorderRadius.circular(24),
-                      ),
-                      child: Text(
-                        t == BibleTestament.ot ? 'Old Testament' : 'New Testament',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 15,
-                          color: selected ? Colors.white : const Color(0xFF5C4B35),
-                          fontWeight:
-                              selected ? FontWeight.w600 : FontWeight.normal,
-                        ),
-                      ),
-                    ),
+              children: [
+                SegmentedButton<BibleTestament>(
+                  segments: const [
+                    ButtonSegment(value: BibleTestament.ot, label: Text('OT')),
+                    ButtonSegment(value: BibleTestament.nt, label: Text('NT')),
+                  ],
+                  selected: {_testament},
+                  onSelectionChanged: (s) => _setTestament(s.first),
+                  style: SegmentedButton.styleFrom(
+                    foregroundColor: const Color(0xFF3D2B1A),
+                    selectedForegroundColor: Colors.white,
+                    selectedBackgroundColor: const Color(0xFFB85840),
+                    side: const BorderSide(color: Color(0xFFB85840)),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.compact,
                   ),
-                );
-              }).toList(),
+                ),
+                const Spacer(),
+                const _BrowserTranslationSelector(),
+              ],
             ),
 
             const SizedBox(height: 20),
@@ -572,4 +564,39 @@ class _KnurledPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_KnurledPainter old) => old.ridgeOffset != ridgeOffset;
+}
+
+/// Compact KJV / BSB picker shown in the Open Bible AppBar.
+/// Logos is excluded — Open Bible only supports bundled translations.
+class _BrowserTranslationSelector extends ConsumerWidget {
+  const _BrowserTranslationSelector();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final selected = ref.watch(selectedTranslationProvider);
+    final effective = selected.isExternal ? BibleTranslation.kjv : selected;
+    final translations =
+        BibleTranslation.values.where((t) => !t.isExternal).toList();
+
+    return SegmentedButton<BibleTranslation>(
+      segments: translations
+          .map((t) => ButtonSegment<BibleTranslation>(
+                value: t,
+                label: Text(t.label,
+                    style: const TextStyle(fontSize: 12)),
+              ))
+          .toList(),
+      selected: {effective},
+      onSelectionChanged: (s) =>
+          ref.read(selectedTranslationProvider.notifier).select(s.first),
+      style: SegmentedButton.styleFrom(
+        foregroundColor: const Color(0xFF3D2B1A),
+        selectedForegroundColor: Colors.white,
+        selectedBackgroundColor: const Color(0xFFB85840),
+        side: const BorderSide(color: Color(0xFFB85840)),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.compact,
+      ),
+    );
+  }
 }
