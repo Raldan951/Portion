@@ -282,7 +282,7 @@ class HomeScreen extends ConsumerWidget {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'build 50',
+                          'build 51',
                           style: TextStyle(
                             fontSize: 10,
                             color: Colors.white.withValues(alpha: 0.4),
@@ -424,6 +424,8 @@ class _TranslationSelector extends ConsumerWidget {
     final translations = BibleTranslation.values
         .where((t) => logosEnabled || !t.isExternal)
         .toList();
+    final effective =
+        translations.contains(selected) ? selected : translations.first;
 
     return SegmentedButton<BibleTranslation>(
       segments: translations.map((t) {
@@ -433,7 +435,7 @@ class _TranslationSelector extends ConsumerWidget {
           tooltip: t.available ? t.fullName : '${t.fullName} — coming soon',
         );
       }).toList(),
-      selected: {selected},
+      selected: {effective},
       onSelectionChanged: (Set<BibleTranslation> selection) {
         ref.read(selectedTranslationProvider.notifier).select(selection.first);
       },
