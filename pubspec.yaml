@@ -33,7 +33,14 @@ flutter:
 
   assets:
     - assets/images/desk_texture.jpg
-    - assets/images/desk_texture1.jpg
+    - assets/images/SmokyForest.jpg
+    - assets/images/SunRays1.jpg
+    - assets/images/SunRays2.jpg
+    - assets/images/Portal.jpg
+    - assets/images/MountStarry.jpg
+    - assets/images/MountMilkyWay.jpg
+    - assets/images/HebrewSm.jpg
+    - assets/images/HebrewBig.jpg
     - assets/images/desk_texture2.jpg
     - assets/images/pastel1.jpg
     - assets/images/pastel2.jpg
