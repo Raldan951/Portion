@@ -5,11 +5,20 @@ import '../../../core/providers/founding_docs_provider.dart';
 import '../../../core/providers/journal_providers.dart';
 
 // Entry point for Federalist Papers — opens at the current bookmark segment.
-class FederalistReaderScreen extends ConsumerWidget {
+class FederalistReaderScreen extends ConsumerStatefulWidget {
   const FederalistReaderScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<FederalistReaderScreen> createState() =>
+      _FederalistReaderScreenState();
+}
+
+class _FederalistReaderScreenState
+    extends ConsumerState<FederalistReaderScreen> {
+  int? _currentIdx;
+
+  @override
+  Widget build(BuildContext context) {
     final docsAsync = ref.watch(foundingDocsProvider);
     final bookmark = ref.watch(federalistBookmarkProvider);
 
@@ -22,18 +31,31 @@ class FederalistReaderScreen extends ConsumerWidget {
       ),
       data: (docs) {
         final segs = docs.federalistSegments;
-        final idx = bookmark.clamp(0, segs.length - 1);
+        _currentIdx ??= bookmark.clamp(0, segs.length - 1);
+        final idx = _currentIdx!.clamp(0, segs.length - 1);
+        final seg = segs[idx];
+
         return _FoundingDocReaderScreen(
+          key: ValueKey(idx),
           docType: FoundingDocType.federalistPapers,
-          title: segs[idx].cardTitle,
-          paragraphs: segs[idx].paragraphs,
-          segmentLabel: segs[idx].isMultiPart
-              ? 'Part ${segs[idx].segmentInPaper} of ${segs[idx].totalInPaper}'
+          title: seg.cardTitle,
+          paragraphs: seg.paragraphs,
+          segmentLabel: seg.isMultiPart
+              ? 'Part ${seg.segmentInPaper} of ${seg.totalInPaper}'
               : null,
-          author: segs[idx].author,
-          onMarkRead: () => ref
-              .read(federalistBookmarkProvider.notifier)
-              .advance(docs.federalistTotalSegments),
+          author: seg.author,
+          navLabel: 'No. ${seg.paperNumber}'
+              '${seg.isMultiPart ? ' · Pt ${seg.segmentInPaper}/${seg.totalInPaper}' : ''}',
+          hasPrev: idx > 0,
+          hasNext: idx < segs.length - 1,
+          onPrev: idx > 0 ? () => setState(() => _currentIdx = idx - 1) : null,
+          onNext: idx < segs.length - 1
+              ? () => setState(() => _currentIdx = idx + 1)
+              : null,
+          onBookmark: () {
+            ref.read(federalistBookmarkProvider.notifier).jumpTo(idx);
+            Navigator.of(context).pop();
+          },
         );
       },
     );
@@ -75,15 +97,26 @@ class _FoundingDocReaderScreen extends StatefulWidget {
   final List<DocParagraph> paragraphs;
   final String? segmentLabel;
   final String? author;
-  final VoidCallback? onMarkRead;
+  final String? navLabel;
+  final bool hasPrev;
+  final bool hasNext;
+  final VoidCallback? onPrev;
+  final VoidCallback? onNext;
+  final VoidCallback? onBookmark;
 
   const _FoundingDocReaderScreen({
+    super.key,
     required this.docType,
     required this.title,
     required this.paragraphs,
     this.segmentLabel,
     this.author,
-    this.onMarkRead,
+    this.navLabel,
+    this.hasPrev = false,
+    this.hasNext = false,
+    this.onPrev,
+    this.onNext,
+    this.onBookmark,
   });
 
   @override
@@ -121,11 +154,63 @@ class _FoundingDocReaderScreenState extends State<_FoundingDocReaderScreen> {
             fontSize: 17,
           ),
         ),
+        actions: widget.onBookmark != null
+            ? [
+                IconButton(
+                  icon: const Icon(Icons.bookmark, color: Colors.black),
+                  tooltip: 'Bookmark this paper',
+                  onPressed: widget.onBookmark,
+                ),
+              ]
+            : null,
+        bottom: widget.navLabel != null
+            ? PreferredSize(
+                preferredSize: const Size.fromHeight(40),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        icon: Icon(
+                          Icons.chevron_left,
+                          color: widget.hasPrev
+                              ? const Color(0xFF2C3A2A)
+                              : Colors.grey[300],
+                        ),
+                        onPressed: widget.onPrev,
+                        tooltip: 'Previous paper',
+                      ),
+                      Expanded(
+                        child: Text(
+                          widget.navLabel!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontFamily: 'Georgia',
+                            fontSize: 13,
+                            color: Color(0xFF2C3A2A),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        icon: Icon(
+                          Icons.chevron_right,
+                          color: widget.hasNext
+                              ? const Color(0xFF2C3A2A)
+                              : Colors.grey[300],
+                        ),
+                        onPressed: widget.onNext,
+                        tooltip: 'Next paper',
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            : null,
       ),
       body: Stack(
         children: [
           ListView(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 120),
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 80),
             children: [
               Text(
                 widget.title,
@@ -163,26 +248,6 @@ class _FoundingDocReaderScreenState extends State<_FoundingDocReaderScreen> {
                   contextLabel: widget.title,
                 ),
               ),
-              if (widget.onMarkRead != null) ...[
-                const SizedBox(height: 16),
-                const Divider(),
-                const SizedBox(height: 12),
-                Center(
-                  child: FilledButton.icon(
-                    onPressed: () {
-                      widget.onMarkRead!();
-                      Navigator.of(context).pop();
-                    },
-                    icon: const Icon(Icons.check, size: 18),
-                    label: const Text('Mark as read — Next'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFFB85840),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 28, vertical: 14),
-                    ),
-                  ),
-                ),
-              ],
             ],
           ),
           if (_clippedParaIdx != null)
