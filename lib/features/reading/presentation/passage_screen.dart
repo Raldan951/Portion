@@ -385,6 +385,24 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
       (v) => v.book == book && v.chapter == chapter && v.verse == verse,
     );
     if (idx < 0) return;
+    // Tapping the verse being read pauses it; tapping it again resumes.
+    final tts = ref.read(ttsProvider);
+    final snap = _ttsSnapshot;
+    if (tts.status != TtsStatus.idle &&
+        snap != null &&
+        tts.currentVerseIndex >= 0 &&
+        tts.currentVerseIndex < snap.length) {
+      final cur = snap[tts.currentVerseIndex];
+      if (cur.book == book && cur.chapter == chapter && cur.verse == verse) {
+        if (tts.status == TtsStatus.playing) {
+          _scrolledWhilePaused = false;
+          _ttsNotifier.pause();
+        } else {
+          _ttsNotifier.resume();
+        }
+        return;
+      }
+    }
     _ttsSnapshot = List<BibleVerse>.from(_verses);
     _ttsNotifier.playVerses(_ttsSnapshot!, startIndex: idx);
     setState(() {
@@ -732,7 +750,7 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
 
   Widget _buildContent(TtsState tts, BibleVerse? ttsCurrentVerse,
       bool showReadAloud, BibleTranslation translation) {
-    final bottomPad = _readAloudActive ? 180.0 : 32.0;
+    final bottomPad = _readAloudActive ? 200.0 : 32.0;
 
     Widget buildItem(_ListItem item) {
       if (item is _ChapterHeadingItem) {
@@ -866,7 +884,6 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
                   child: _TtsBar(
                     tts: tts,
                     onPlayPause: () => _onTtsPlayPause(tts),
-                    onStop: () => ref.read(ttsProvider.notifier).stop(),
                     onRateChange: (v) =>
                         ref.read(ttsProvider.notifier).setRate(v),
                     onVoiceTap: () => _showVoicePicker(tts),
@@ -888,7 +905,7 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
                       alignment: Alignment.bottomCenter,
                       child: Padding(
                         padding: EdgeInsets.only(
-                          bottom: _readAloudActive ? 104 : 32,
+                          bottom: _readAloudActive ? 120 : 32,
                         ),
                         child: _ClipPill(
                           verseCount: _selectedCount,
@@ -912,47 +929,45 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
 class _TtsBar extends StatelessWidget {
   final TtsState tts;
   final VoidCallback onPlayPause;
-  final VoidCallback onStop;
   final ValueChanged<double> onRateChange;
   final VoidCallback onVoiceTap;
 
   const _TtsBar({
     required this.tts,
     required this.onPlayPause,
-    required this.onStop,
     required this.onRateChange,
     required this.onVoiceTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final isActive = tts.status != TtsStatus.idle;
     return Container(
-      height: 72,
+      height: 88 + MediaQuery.of(context).padding.bottom * 0.5,
       decoration: const BoxDecoration(
         color: Color(0xFFF3EFE6),
         border: Border(top: BorderSide(color: Color(0xFFDDD8CC), width: 1)),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      padding: EdgeInsets.fromLTRB(
+          12, 0, 8, MediaQuery.of(context).padding.bottom * 0.5),
       child: Row(
         children: [
+          // Big round button: easy to hit with a thumb.
           IconButton(
             icon: Icon(
               tts.status == TtsStatus.playing
                   ? Icons.pause_rounded
                   : Icons.play_arrow_rounded,
-              size: 28,
+              size: 40,
             ),
-            color: const Color(0xFFB85840),
+            style: IconButton.styleFrom(
+              backgroundColor: const Color(0xFFB85840),
+              foregroundColor: Colors.white,
+              fixedSize: const Size(64, 64),
+            ),
+            tooltip: tts.status == TtsStatus.playing ? 'Pause' : 'Play',
             onPressed: onPlayPause,
           ),
-          IconButton(
-            icon: const Icon(Icons.stop_rounded, size: 26),
-            color: isActive
-                ? const Color(0xFFB85840)
-                : const Color(0xFFBBB8B0),
-            onPressed: isActive ? onStop : null,
-          ),
+          const SizedBox(width: 8),
           const Text(
             'Speed',
             style: TextStyle(fontSize: 12, color: Color(0xFFB85840)),
