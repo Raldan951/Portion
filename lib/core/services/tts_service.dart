@@ -1,6 +1,25 @@
 import 'dart:io';
 import 'package:flutter_tts/flutter_tts.dart';
 
+/// One installed voice. [quality] is "default", "enhanced" or "premium" on
+/// Apple platforms, and empty where the platform doesn't say.
+class TtsVoice {
+  final String id;
+  final String name;
+  final String locale;
+  final String quality;
+
+  const TtsVoice(this.id, this.name, this.locale, this.quality);
+
+  int get rank => switch (quality) { 'premium' => 2, 'enhanced' => 1, _ => 0 };
+  bool get isBetter => rank >= 1;
+  String get qualityLabel => switch (quality) {
+        'premium' => 'Premium',
+        'enhanced' => 'Enhanced',
+        _ => '',
+      };
+}
+
 class TtsService {
   final FlutterTts _tts = FlutterTts();
 
@@ -41,18 +60,26 @@ class TtsService {
     });
   }
 
-  Future<List<String>> englishVoices() async {
+  /// English voices, best quality first, then by name.
+  Future<List<TtsVoice>> englishVoices() async {
     final raw = await _tts.getVoices as List<dynamic>?;
     if (raw == null) return [];
-    return raw
+    final voices = raw
         .cast<Map>()
-        .where((v) {
-          final locale = (v['locale'] as String? ?? '').toLowerCase();
-          return locale.startsWith('en');
-        })
-        .map((v) => v['name'] as String)
-        .toList()
-      ..sort();
+        .where((v) =>
+            (v['locale'] as String? ?? '').toLowerCase().startsWith('en'))
+        .map((v) => TtsVoice(
+              (v['identifier'] ?? v['name']) as String,
+              v['name'] as String,
+              v['locale'] as String,
+              (v['quality'] as String? ?? '').toLowerCase(),
+            ))
+        .toList();
+    voices.sort((a, b) {
+      final q = b.rank.compareTo(a.rank);
+      return q != 0 ? q : a.name.compareTo(b.name);
+    });
+    return voices;
   }
 
   Future<void> speak(String text) {
@@ -66,6 +93,6 @@ class TtsService {
 
   Future<void> setRate(double rate) => _tts.setSpeechRate(rate);
 
-  Future<void> setVoice(String name) =>
-      _tts.setVoice({'name': name, 'locale': 'en-US'});
+  Future<void> setVoice(TtsVoice v) => _tts.setVoice(
+      {'name': v.name, 'locale': v.locale, 'identifier': v.id});
 }

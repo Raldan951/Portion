@@ -10,7 +10,7 @@ class TtsState {
   final int currentVerseIndex;
   final double speechRate;
   final String? selectedVoice;
-  final List<String> availableVoices;
+  final List<TtsVoice> availableVoices;
 
   const TtsState({
     this.status = TtsStatus.idle,
@@ -25,7 +25,7 @@ class TtsState {
     int? currentVerseIndex,
     double? speechRate,
     String? selectedVoice,
-    List<String>? availableVoices,
+    List<TtsVoice>? availableVoices,
   }) =>
       TtsState(
         status: status ?? this.status,
@@ -55,6 +55,16 @@ class TtsNotifier extends Notifier<TtsState> {
 
   Future<void> _init() async {
     await _service.init();
+    await refreshVoices();
+    // First launch: start on the best installed voice instead of the basic one.
+    final best = state.availableVoices.firstOrNull;
+    if (best != null && best.isBetter && state.selectedVoice == null) {
+      await setVoice(best);
+    }
+  }
+
+  /// Re-read the installed voices (e.g. after the user downloads one).
+  Future<void> refreshVoices() async {
     final voices = await _service.englishVoices();
     state = state.copyWith(availableVoices: voices);
   }
@@ -135,9 +145,9 @@ class TtsNotifier extends Notifier<TtsState> {
     });
   }
 
-  Future<void> setVoice(String name) async {
-    state = state.copyWith(selectedVoice: name);
-    await _service.setVoice(name);
+  Future<void> setVoice(TtsVoice voice) async {
+    state = state.copyWith(selectedVoice: voice.id);
+    await _service.setVoice(voice);
   }
 }
 

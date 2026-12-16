@@ -1,3 +1,4 @@
+import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
@@ -14,6 +15,7 @@ import '../../../core/providers/translation_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../../core/providers/tts_provider.dart';
 import '../../../core/services/bible_database_service.dart';
+import '../../../core/services/tts_service.dart' show TtsVoice;
 import 'bookmark_painter.dart';
 import 'bookmark_strip.dart';
 
@@ -574,6 +576,11 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
 
   // ── TTS helpers ─────────────────────────────────────────────────────────────
 
+  int _topVisibleVerseIndex() => _verses.indexWhere((v) =>
+      v.book == _visibleBook &&
+      v.chapter == _visibleChapter &&
+      v.verse == _visibleVerse);
+
   void _onTtsPlayPause(TtsState tts) {
     final notifier = ref.read(ttsProvider.notifier);
     if (tts.status == TtsStatus.playing) {
@@ -583,10 +590,7 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
       if (_scrolledWhilePaused) {
         // User moved elsewhere while paused: start at the verse now at the top.
         _scrolledWhilePaused = false;
-        final idx = _verses.indexWhere((v) =>
-            v.book == _visibleBook &&
-            v.chapter == _visibleChapter &&
-            v.verse == _visibleVerse);
+        final idx = _topVisibleVerseIndex();
         if (idx >= 0) {
           _ttsSnapshot = List<BibleVerse>.from(_verses);
           notifier.playVerses(_ttsSnapshot!, startIndex: idx);
@@ -595,7 +599,10 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
       }
       notifier.resume();
     } else {
-      int startIndex = 0;
+      // Start at the verse at the top of the screen. _verses also holds the
+      // chapter preloaded above it (Luke 24 for John 1), so index 0 is wrong.
+      int startIndex = _topVisibleVerseIndex();
+      if (startIndex < 0) startIndex = 0;
       if (_anchor != null) {
         final idx = _verses.indexWhere(
           (v) =>
@@ -614,15 +621,19 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
     }
   }
 
-  void _showVoicePicker(TtsState tts) {
+  Future<void> _showVoicePicker(TtsState tts) async {
     if (tts.availableVoices.isEmpty) return;
+    // Pick up any voice downloaded since the app started.
+    await ref.read(ttsProvider.notifier).refreshVoices();
+    if (!mounted) return;
+    tts = ref.read(ttsProvider);
     showModalBottomSheet<void>(
       context: context,
       builder: (_) => _VoicePicker(
         voices: tts.availableVoices,
         selected: tts.selectedVoice,
-        onSelect: (name) {
-          ref.read(ttsProvider.notifier).setVoice(name);
+        onSelect: (voice) {
+          ref.read(ttsProvider.notifier).setVoice(voice);
           Navigator.of(context).pop();
         },
       ),
@@ -990,10 +1001,35 @@ class _TtsBar extends StatelessWidget {
 
 // ── Voice picker ──────────────────────────────────────────────────────────────
 
+/// Shown when only basic voices are installed: how to get the free better ones.
+class _BetterVoicesHint extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final steps = Platform.isMacOS
+        ? 'System Settings → Accessibility → Spoken Content → System Voice → '
+            'Manage Voices, then download an Enhanced or Premium English voice.'
+        : 'Settings → Accessibility → Spoken Content → Voices → English, then '
+            'tap a voice marked Enhanced or Premium and download it.';
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFB85840).withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        'Better voices are free and sound far more natural.\n\n$steps\n\n'
+        'Then come back here. New voices appear in this list.',
+        style: const TextStyle(fontSize: 13, height: 1.35, color: Color(0xFF2C3A2A)),
+      ),
+    );
+  }
+}
+
 class _VoicePicker extends StatelessWidget {
-  final List<String> voices;
+  final List<TtsVoice> voices;
   final String? selected;
-  final ValueChanged<String> onSelect;
+  final ValueChanged<TtsVoice> onSelect;
 
   const _VoicePicker({
     required this.voices,
@@ -1022,6 +1058,10 @@ class _VoicePicker extends StatelessWidget {
             ),
           ),
           const Divider(height: 1),
+          // Quality is only reported on Apple platforms; no hint elsewhere.
+          if (voices.any((v) => v.quality.isNotEmpty) &&
+              !voices.any((v) => v.isBetter))
+            _BetterVoicesHint(),
           ConstrainedBox(
             constraints: BoxConstraints(
               maxHeight: MediaQuery.of(context).size.height * 0.45,
@@ -1030,11 +1070,11 @@ class _VoicePicker extends StatelessWidget {
               shrinkWrap: true,
               itemCount: voices.length,
               itemBuilder: (_, i) {
-                final name = voices[i];
-                final isSelected = name == selected;
+                final voice = voices[i];
+                final isSelected = voice.id == selected;
                 return ListTile(
                   title: Text(
-                    name,
+                    voice.name,
                     style: TextStyle(
                       fontSize: 15,
                       color: isSelected
@@ -1045,11 +1085,23 @@ class _VoicePicker extends StatelessWidget {
                           : FontWeight.normal,
                     ),
                   ),
+                  subtitle: Text(
+                    [
+                      if (voice.qualityLabel.isNotEmpty) voice.qualityLabel,
+                      voice.locale.replaceAll('_', '-'),
+                    ].join(' · '),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: voice.isBetter
+                          ? const Color(0xFFB85840)
+                          : Colors.grey[600],
+                    ),
+                  ),
                   trailing: isSelected
                       ? const Icon(Icons.check,
                           color: Color(0xFFB85840), size: 18)
                       : null,
-                  onTap: () => onSelect(name),
+                  onTap: () => onSelect(voice),
                 );
               },
             ),
