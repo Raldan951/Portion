@@ -209,8 +209,14 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
   }
 
   void _updateVisibleVerse() {
-    final contentTop =
-        MediaQuery.of(context).padding.top + kToolbarHeight + 32.0;
+    // Measure from the real top of the text area. A chapter heading carries
+    // 24px of top padding, so a chapter that has just reached the top counts
+    // as current once its heading is within 40px of it. With a tighter line
+    // the chapter above was reported instead (saved position one chapter off).
+    final viewBox = _scrollViewKey.currentContext?.findRenderObject();
+    final contentTop = viewBox is RenderBox && viewBox.attached
+        ? viewBox.localToGlobal(Offset.zero).dy + 40
+        : MediaQuery.of(context).padding.top + kToolbarHeight + 80.0;
 
     // Find the chapter heading closest to (but not past) the top of content.
     String? newBook;
@@ -262,6 +268,15 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
         _visibleChapter = effectiveChapter;
         _visibleVerse = effectiveVerse;
       });
+      // Open Bible only (not the daily plan): remember where we are.
+      final bookIdx = kBibleBooks.indexWhere((b) => b.name == effectiveBook);
+      if (widget.freeScroll && bookIdx >= 0 && effectiveChapter > 0) {
+        saveLastBrowse(BibleBookmark(
+          absoluteBookIndex: bookIdx,
+          chapter: effectiveChapter,
+          verse: effectiveVerse,
+        ));
+      }
     }
   }
 
@@ -498,9 +513,20 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
     }
   }
 
+  /// Called before the page jumps somewhere else (bookmark, new chapter).
+  /// Reading stops following the old verse: pause it, and make the next Play
+  /// start at whatever is on screen after the jump.
+  void _leavePlaybackPlace() {
+    final status = ref.read(ttsProvider).status;
+    if (status == TtsStatus.idle) return;
+    if (status == TtsStatus.playing) _ttsNotifier.pause();
+    _scrolledWhilePaused = true;
+  }
+
   void _jumpToBookmark(int slot) {
     final bm = ref.read(bookmarksProvider)[slot];
     if (bm == null) return;
+    _leavePlaybackPlace();
     final book = kBibleBooks[bm.absoluteBookIndex].name;
 
     // Verse key present — scroll directly to the saved verse.
@@ -536,14 +562,30 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
   }
 
   void _setBookmark(int slot) {
-    final absoluteIndex = kBibleBooks.indexWhere((b) => b.name == _visibleBook);
+    // Bookmark the verse being read (playing or paused), else a selected verse,
+    // else the verse at the top of the screen.
+    var book = _visibleBook;
+    var chapter = _visibleChapter;
+    var verse = _visibleVerse;
+    final tts = ref.read(ttsProvider);
+    final snap = _ttsSnapshot;
+    if (tts.status != TtsStatus.idle &&
+        snap != null &&
+        tts.currentVerseIndex >= 0 &&
+        tts.currentVerseIndex < snap.length) {
+      final cur = snap[tts.currentVerseIndex];
+      (book, chapter, verse) = (cur.book, cur.chapter, cur.verse);
+    } else if (_anchor != null) {
+      (book, chapter, verse) = (_anchor!.book, _anchor!.chapter, _anchor!.verse);
+    }
+    final absoluteIndex = kBibleBooks.indexWhere((b) => b.name == book);
     if (absoluteIndex < 0) return;
     ref.read(bookmarksProvider.notifier).set(
           slot,
           BibleBookmark(
             absoluteBookIndex: absoluteIndex,
-            chapter: _visibleChapter,
-            verse: _visibleVerse,
+            chapter: chapter,
+            verse: verse,
           ),
         );
     HapticFeedback.mediumImpact();
@@ -551,6 +593,7 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
 
   Future<void> _loadFromAnchor(String book, int chapter,
       {int targetVerse = 1}) async {
+    _leavePlaybackPlace();
     if (_scrollController.hasClients) _scrollController.jumpTo(0);
     setState(() {
       _forwardEntries = [];
@@ -594,10 +637,38 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
 
   // ── TTS helpers ─────────────────────────────────────────────────────────────
 
-  int _topVisibleVerseIndex() => _verses.indexWhere((v) =>
-      v.book == _visibleBook &&
-      v.chapter == _visibleChapter &&
-      v.verse == _visibleVerse);
+  final GlobalKey _scrollViewKey = GlobalKey();
+
+  /// Index (in _verses) of the first verse that starts at or below the top of
+  /// the text area, i.e. the verse the reader is looking at. A bookmark jump
+  /// puts its verse exactly there. (_visibleVerse can't be used: it measures
+  /// from a rougher line and picks the verse just above.)
+  int _topVisibleVerseIndex() {
+    final viewBox = _scrollViewKey.currentContext?.findRenderObject();
+    if (viewBox is RenderBox && viewBox.attached) {
+      final viewTop = viewBox.localToGlobal(Offset.zero).dy - 4;
+      String? bestKey;
+      double bestY = double.infinity;
+      for (final kv in _verseKeys.entries) {
+        final box = kv.value.currentContext?.findRenderObject();
+        if (box is! RenderBox || !box.attached) continue;
+        final y = box.localToGlobal(Offset.zero).dy;
+        if (y >= viewTop && y < bestY) {
+          bestY = y;
+          bestKey = kv.key;
+        }
+      }
+      if (bestKey != null) {
+        final i = _verses.indexWhere(
+            (v) => '${v.book}.${v.chapter}.${v.verse}' == bestKey);
+        if (i >= 0) return i;
+      }
+    }
+    return _verses.indexWhere((v) =>
+        v.book == _visibleBook &&
+        v.chapter == _visibleChapter &&
+        v.verse == _visibleVerse);
+  }
 
   void _onTtsPlayPause(TtsState tts) {
     final notifier = ref.read(ttsProvider.notifier);
@@ -711,8 +782,11 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
           ),
           Positioned(
             right: 0,
-            top: 0,
-            bottom: 0,
+            // Start just below the Read Aloud pill (8 padding + 42 pill + 6).
+            top: showReadAloud ? 56 : 0,
+            // End the strip above the Read Aloud bar so its lowest marker
+            // is not hidden behind the bar's Voice button.
+            bottom: _readAloudActive ? _ttsBarHeight(context) : 0,
             child: BookmarkStrip(
               visibleBook: _visibleBook,
               visibleChapter: _visibleChapter,
@@ -817,29 +891,46 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
             ),
             if (showReadAloud) ...[
               const Spacer(),
-              Checkbox(
-                value: _readAloudActive,
-                activeColor: const Color(0xFFB85840),
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                visualDensity:
-                    const VisualDensity(horizontal: -4, vertical: -4),
-                onChanged: (v) {
-                  setState(() => _readAloudActive = v ?? false);
-                  if (!(v ?? false)) _ttsNotifier.stop();
-                },
-              ),
-              const Icon(Icons.volume_up_outlined,
-                  size: 13, color: Color(0xFFB85840)),
-              const SizedBox(width: 4),
-              const Text(
-                'Read Aloud',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: Color(0xFFB85840),
-                  fontWeight: FontWeight.w500,
+              // Large pill toggle: filled when Read Aloud is on.
+              Material(
+                color: _readAloudActive
+                    ? const Color(0xFFB85840)
+                    : const Color(0xFFB85840).withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(22),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(22),
+                  onTap: () {
+                    final on = !_readAloudActive;
+                    setState(() => _readAloudActive = on);
+                    if (!on) _ttsNotifier.stop();
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 11),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.volume_up_outlined,
+                            size: 20,
+                            color: _readAloudActive
+                                ? Colors.white
+                                : const Color(0xFFB85840)),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Read Aloud',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: _readAloudActive
+                                ? Colors.white
+                                : const Color(0xFFB85840),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(width: 2),
             ],
           ],
         ),
@@ -849,6 +940,7 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
           child: Stack(
             children: [
               CustomScrollView(
+                key: _scrollViewKey,
                 controller: _scrollController,
                 center: _centerSliverKey,
                 cacheExtent: 2000,
@@ -926,6 +1018,9 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
 
 // ── TTS bar ───────────────────────────────────────────────────────────────────
 
+double _ttsBarHeight(BuildContext context) =>
+    88 + MediaQuery.of(context).padding.bottom * 0.5;
+
 class _TtsBar extends StatelessWidget {
   final TtsState tts;
   final VoidCallback onPlayPause;
@@ -942,7 +1037,7 @@ class _TtsBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 88 + MediaQuery.of(context).padding.bottom * 0.5,
+      height: _ttsBarHeight(context),
       decoration: const BoxDecoration(
         color: Color(0xFFF3EFE6),
         border: Border(top: BorderSide(color: Color(0xFFDDD8CC), width: 1)),
