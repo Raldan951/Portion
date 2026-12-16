@@ -14,7 +14,7 @@ class TtsState {
   const TtsState({
     this.status = TtsStatus.idle,
     this.currentVerseIndex = -1,
-    this.speechRate = 0.5,
+    this.speechRate = 0.3,
     this.selectedVoice,
     this.availableVoices = const [],
   });
@@ -67,6 +67,9 @@ class TtsNotifier extends Notifier<TtsState> {
   }
 
   void _onError() {
+    // Stopping speech to pause can raise an error callback on iOS; losing
+    // _verses here is what made the next Play start from the top.
+    if (state.status == TtsStatus.paused) return;
     _verses = [];
     state = state.copyWith(status: TtsStatus.idle, currentVerseIndex: -1);
   }

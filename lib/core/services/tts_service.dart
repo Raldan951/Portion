@@ -21,7 +21,7 @@ class TtsService {
     }
 
     await _tts.setLanguage('en-US');
-    await _tts.setSpeechRate(0.5);
+    await _tts.setSpeechRate(0.3);
     await _tts.setVolume(1.0);
     await _tts.setPitch(1.0);
 

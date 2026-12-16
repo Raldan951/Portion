@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/models/bible_book.dart';
@@ -76,6 +77,8 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
   bool _readAloudActive = false;
   late TtsNotifier _ttsNotifier;
   List<BibleVerse>? _ttsSnapshot;
+  // True once the user drags the page while playback is paused.
+  bool _scrolledWhilePaused = false;
 
   late final ScrollController _scrollController;
 
@@ -184,6 +187,11 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
 
   void _onScroll() {
     if (!_scrollController.hasClients) return;
+    // userScrollDirection is idle for our own auto-scroll, so only a finger counts.
+    if (ref.read(ttsProvider).status == TtsStatus.paused &&
+        _scrollController.position.userScrollDirection != ScrollDirection.idle) {
+      _scrolledWhilePaused = true;
+    }
     if (!widget.freeScroll) {
       _updateVisibleVerse();
       return;
@@ -451,20 +459,21 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
     );
   }
 
-  void _scrollToVerse(String book, int chapter, int verse, [int retries = 3]) {
+  void _scrollToVerse(String book, int chapter, int verse,
+      [int retries = 3, double alignment = 0.0]) {
     if (!mounted || retries <= 0) return;
     final key = _verseKeys['$book.$chapter.$verse'];
     final ctx = key?.currentContext;
     if (ctx != null) {
       Scrollable.ensureVisible(
         ctx,
-        alignment: 0.0,
+        alignment: alignment,
         duration: const Duration(milliseconds: 300),
         curve: Curves.easeOut,
       );
     } else {
       WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _scrollToVerse(book, chapter, verse, retries - 1),
+        (_) => _scrollToVerse(book, chapter, verse, retries - 1, alignment),
       );
     }
   }
@@ -568,8 +577,22 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
   void _onTtsPlayPause(TtsState tts) {
     final notifier = ref.read(ttsProvider.notifier);
     if (tts.status == TtsStatus.playing) {
+      _scrolledWhilePaused = false;
       notifier.pause();
     } else if (tts.status == TtsStatus.paused) {
+      if (_scrolledWhilePaused) {
+        // User moved elsewhere while paused: start at the verse now at the top.
+        _scrolledWhilePaused = false;
+        final idx = _verses.indexWhere((v) =>
+            v.book == _visibleBook &&
+            v.chapter == _visibleChapter &&
+            v.verse == _visibleVerse);
+        if (idx >= 0) {
+          _ttsSnapshot = List<BibleVerse>.from(_verses);
+          notifier.playVerses(_ttsSnapshot!, startIndex: idx);
+          return;
+        }
+      }
       notifier.resume();
     } else {
       int startIndex = 0;
@@ -611,6 +634,21 @@ class _PassageScreenState extends ConsumerState<PassageScreen> {
   @override
   Widget build(BuildContext context) {
     final tts = ref.watch(ttsProvider);
+    // Keep the verse being read in view (a quarter down, clear of the bar).
+    // ponytail: scrolls on every verse, so a manual scroll mid-playback snaps back.
+    ref.listen<TtsState>(ttsProvider, (prev, next) {
+      final i = next.currentVerseIndex;
+      final snap = _ttsSnapshot;
+      if (next.status != TtsStatus.playing ||
+          i == prev?.currentVerseIndex ||
+          snap == null ||
+          i < 0 ||
+          i >= snap.length) {
+        return;
+      }
+      final v = snap[i];
+      _scrollToVerse(v.book, v.chapter, v.verse, 3, 0.25);
+    });
     final showReadAloud = ref.watch(appSettingsProvider).showReadAloud;
     final translation = ref.watch(selectedTranslationProvider);
 
@@ -923,8 +961,8 @@ class _TtsBar extends StatelessWidget {
               ),
               child: Slider(
                 value: tts.speechRate,
-                min: 0.25,
-                max: 1.0,
+                min: 0.10,
+                max: 0.6,
                 onChanged: onRateChange,
               ),
             ),
