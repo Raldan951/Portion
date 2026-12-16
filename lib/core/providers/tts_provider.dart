@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/bible_verse.dart';
 import '../services/tts_service.dart';
@@ -38,6 +39,10 @@ class TtsState {
 class TtsNotifier extends Notifier<TtsState> {
   late final TtsService _service;
   List<BibleVerse> _verses = [];
+  // Bumped by every command. A command that awaited and finds it changed
+  // backs out, so overlapping commands can never queue two utterances.
+  int _op = 0;
+  Timer? _rateTimer;
 
   @override
   TtsState build() {
@@ -76,7 +81,9 @@ class TtsNotifier extends Notifier<TtsState> {
 
   Future<void> playVerses(List<BibleVerse> verses, {int startIndex = 0}) async {
     if (verses.isEmpty) return;
+    final op = ++_op;
     await _service.stop();
+    if (op != _op) return;
     _verses = verses;
     final idx = startIndex.clamp(0, verses.length - 1);
     state = state.copyWith(status: TtsStatus.playing, currentVerseIndex: idx);
@@ -85,6 +92,7 @@ class TtsNotifier extends Notifier<TtsState> {
 
   Future<void> pause() async {
     if (state.status != TtsStatus.playing) return;
+    _op++;
     state = state.copyWith(status: TtsStatus.paused);
     await _service.stop();
   }
@@ -96,11 +104,14 @@ class TtsNotifier extends Notifier<TtsState> {
       state = state.copyWith(status: TtsStatus.idle, currentVerseIndex: -1);
       return;
     }
+    final op = ++_op;
     state = state.copyWith(status: TtsStatus.playing);
+    if (op != _op) return;
     await _service.speak(_verses[idx].text);
   }
 
   Future<void> stop() async {
+    _op++;
     _verses = [];
     state = state.copyWith(status: TtsStatus.idle, currentVerseIndex: -1);
     await _service.stop();
@@ -109,14 +120,19 @@ class TtsNotifier extends Notifier<TtsState> {
   Future<void> setRate(double rate) async {
     state = state.copyWith(speechRate: rate);
     await _service.setRate(rate);
-    // Restart current verse so new rate takes effect immediately
-    if (state.status == TtsStatus.playing) {
+    // Restart the current verse so the new rate applies now. Debounced: the
+    // slider fires continuously while dragged, and every restart used to queue
+    // another copy of the verse, pushing the highlight ahead of the voice.
+    _rateTimer?.cancel();
+    _rateTimer = Timer(const Duration(milliseconds: 400), () async {
+      if (state.status != TtsStatus.playing) return;
       final idx = state.currentVerseIndex;
-      if (idx >= 0 && idx < _verses.length) {
-        await _service.stop();
-        await _service.speak(_verses[idx].text);
-      }
-    }
+      if (idx < 0 || idx >= _verses.length) return;
+      final op = ++_op;
+      await _service.stop();
+      if (op != _op) return;
+      await _service.speak(_verses[idx].text);
+    });
   }
 
   Future<void> setVoice(String name) async {

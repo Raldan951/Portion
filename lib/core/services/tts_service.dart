@@ -7,6 +7,11 @@ class TtsService {
   void Function()? onComplete;
   void Function()? onError;
 
+  // True from speak() until the engine reports the utterance has started.
+  // A "finished" signal that arrives in that window belongs to the previous
+  // utterance (e.g. one that ended just as the user tapped a verse).
+  bool _awaitingStart = false;
+
   Future<void> init() async {
     if (Platform.isIOS) {
       await _tts.setSharedInstance(true);
@@ -25,8 +30,15 @@ class TtsService {
     await _tts.setVolume(1.0);
     await _tts.setPitch(1.0);
 
-    _tts.setCompletionHandler(() => onComplete?.call());
-    _tts.setErrorHandler((_) => onError?.call());
+    _tts.setStartHandler(() => _awaitingStart = false);
+    _tts.setCompletionHandler(() {
+      if (_awaitingStart) return;
+      onComplete?.call();
+    });
+    _tts.setErrorHandler((_) {
+      _awaitingStart = false;
+      onError?.call();
+    });
   }
 
   Future<List<String>> englishVoices() async {
@@ -43,7 +55,10 @@ class TtsService {
       ..sort();
   }
 
-  Future<void> speak(String text) => _tts.speak(text);
+  Future<void> speak(String text) {
+    _awaitingStart = true;
+    return _tts.speak(text);
+  }
 
   Future<void> pause() => _tts.pause();
 
