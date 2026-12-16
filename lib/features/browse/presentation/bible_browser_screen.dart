@@ -21,62 +21,71 @@ class BibleBrowserScreen extends ConsumerStatefulWidget {
 }
 
 class _BibleBrowserScreenState extends ConsumerState<BibleBrowserScreen> {
-  BibleTestament _testament = BibleTestament.ot;
-  int _bookIndex = 0;
+  // Position over the whole canon (0 = Genesis ... 65 = Revelation), so the
+  // dials run straight across OT/NT and section boundaries. The OT/NT button
+  // and the section are derived from the current book.
+  int _absBook = 0;
   int _chapterIndex = 0;
   int? _targetVerse;
 
-
-  List<BibleGroup> get _groups =>
-      BibleGroup.values.where((g) => g.testament == _testament).toList();
-
-  List<BibleBook> get _allBooks =>
-      kBibleBooks.where((b) => b.group.testament == _testament).toList();
-
-  int get _sectionIndex {
-    final currentGroup = _allBooks[_bookIndex].group;
-    return _groups.indexOf(currentGroup);
-  }
+  BibleBook get _book => kBibleBooks[_absBook];
+  BibleTestament get _testament => _book.group.testament;
 
   void _setTestament(BibleTestament t) {
     if (t == _testament) return;
     setState(() {
-      _testament = t;
-      _bookIndex = 0;
+      _absBook = kBibleBooks.indexWhere((b) => b.group.testament == t);
       _chapterIndex = 0;
       _targetVerse = null;
     });
   }
 
-  void _onBookChanged(int i) {
+  /// Each step method moves one notch (delta = -1 or +1) and returns whether
+  /// it moved. The only walls are Genesis 1 and Revelation 22.
+  bool _stepBook(int delta) {
+    final next = _absBook + delta;
+    if (next < 0 || next >= kBibleBooks.length) return false;
     setState(() {
-      _bookIndex = i.clamp(0, _allBooks.length - 1);
+      _absBook = next;
       _chapterIndex = 0;
       _targetVerse = null;
     });
+    return true;
   }
 
-  void _onChapterChanged(int i) {
-    setState(() {
-      _chapterIndex = i.clamp(0, _allBooks[_bookIndex].chapters - 1);
-      _targetVerse = null;
-    });
-  }
-
-  void _onSectionChanged(int i) {
-    final targetGroup = _groups[i.clamp(0, _groups.length - 1)];
-    final firstBook = _allBooks.indexWhere((b) => b.group == targetGroup);
-    if (firstBook != -1 && firstBook != _bookIndex) {
-      setState(() {
-        _bookIndex = firstBook;
-        _chapterIndex = 0;
-        _targetVerse = null;
-      });
+  bool _stepChapter(int delta) {
+    var book = _absBook;
+    var ch = _chapterIndex + delta;
+    if (ch >= _book.chapters) {
+      book++; // past the last chapter: chapter 1 of the next book
+      ch = 0;
+    } else if (ch < 0) {
+      book--; // before chapter 1: last chapter of the previous book
+      if (book >= 0) ch = kBibleBooks[book].chapters - 1;
     }
+    if (book < 0 || book >= kBibleBooks.length) return false;
+    setState(() {
+      _absBook = book;
+      _chapterIndex = ch;
+      _targetVerse = null;
+    });
+    return true;
+  }
+
+  bool _stepSection(int delta) {
+    final groups = BibleGroup.values; // canonical order, OT through Revelation
+    final next = groups.indexOf(_book.group) + delta;
+    if (next < 0 || next >= groups.length) return false;
+    setState(() {
+      _absBook = kBibleBooks.indexWhere((b) => b.group == groups[next]);
+      _chapterIndex = 0;
+      _targetVerse = null;
+    });
+    return true;
   }
 
   void _setBookmark(int slot) {
-    final absoluteIndex = kBibleBooks.indexOf(_allBooks[_bookIndex]);
+    final absoluteIndex = _absBook;
     ref.read(bookmarksProvider.notifier).set(
           slot,
           BibleBookmark(
@@ -115,17 +124,23 @@ class _BibleBrowserScreenState extends ConsumerState<BibleBrowserScreen> {
     if (confirmed == true) _clearBookmark(slot);
   }
 
+  @override
+  void initState() {
+    super.initState();
+    loadLastBrowse().then((pos) {
+      if (pos != null && mounted) _goTo(pos);
+    });
+  }
+
   void _jumpToBookmark(int slot) {
     final bm = ref.read(bookmarksProvider)[slot];
-    if (bm == null) return;
-    final book = kBibleBooks[bm.absoluteBookIndex];
-    final testament = book.group.testament;
-    final booksForTestament =
-        kBibleBooks.where((b) => b.group.testament == testament).toList();
+    if (bm != null) _goTo(bm);
+  }
+
+  void _goTo(BibleBookmark bm) {
     setState(() {
-      _testament = testament;
-      _bookIndex = booksForTestament.indexOf(book);
-      _chapterIndex = bm.chapter - 1;
+      _absBook = bm.absoluteBookIndex.clamp(0, kBibleBooks.length - 1);
+      _chapterIndex = (bm.chapter - 1).clamp(0, _book.chapters - 1);
       _targetVerse = bm.verse > 1 ? bm.verse : null;
     });
   }
@@ -138,7 +153,7 @@ class _BibleBrowserScreenState extends ConsumerState<BibleBrowserScreen> {
       );
       return;
     }
-    final book = _allBooks[_bookIndex];
+    final book = _book;
     final bibleRef = BibleReference(
       book: book.name,
       chapter: _chapterIndex + 1,
@@ -155,8 +170,6 @@ class _BibleBrowserScreenState extends ConsumerState<BibleBrowserScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = ref.watch(journalThemeProvider);
-    final groups = _groups;
-    final books = _allBooks;
 
     return Scaffold(
       backgroundColor: theme.scaffoldFallbackColor,
@@ -221,10 +234,8 @@ class _BibleBrowserScreenState extends ConsumerState<BibleBrowserScreen> {
 
             _PickerRow(
               label: 'BOOK',
-              value: books[_bookIndex].name,
-              count: books.length,
-              index: _bookIndex,
-              onChanged: _onBookChanged,
+              value: _book.name,
+              onStep: _stepBook,
             ),
 
             const SizedBox(height: 16),
@@ -232,19 +243,15 @@ class _BibleBrowserScreenState extends ConsumerState<BibleBrowserScreen> {
             _PickerRow(
               label: 'CHAPTER',
               value: '${_chapterIndex + 1}',
-              count: books[_bookIndex].chapters,
-              index: _chapterIndex,
-              onChanged: _onChapterChanged,
+              onStep: _stepChapter,
             ),
 
             const SizedBox(height: 16),
 
             _PickerRow(
               label: 'SECTION',
-              value: groups[_sectionIndex].displayName,
-              count: groups.length,
-              index: _sectionIndex,
-              onChanged: _onSectionChanged,
+              value: _book.group.displayName,
+              onStep: _stepSection,
             ),
 
             const SizedBox(height: 20),
@@ -375,16 +382,13 @@ class _BookmarkBar extends StatelessWidget {
 class _PickerRow extends StatefulWidget {
   final String label;
   final String value;
-  final int count;
-  final int index;
-  final ValueChanged<int> onChanged;
+  /// Moves one notch (-1 or +1); returns false at the very ends of the Bible.
+  final bool Function(int delta) onStep;
 
   const _PickerRow({
     required this.label,
     required this.value,
-    required this.count,
-    required this.index,
-    required this.onChanged,
+    required this.onStep,
   });
 
   @override
@@ -408,19 +412,11 @@ class _PickerRowState extends State<_PickerRow> {
 
     while (_dragAccum >= _pxPerStep) {
       _dragAccum -= _pxPerStep;
-      final next = (widget.index - 1).clamp(0, widget.count - 1);
-      if (next != widget.index) {
-        HapticFeedback.selectionClick();
-        widget.onChanged(next);
-      }
+      if (widget.onStep(-1)) HapticFeedback.selectionClick();
     }
     while (_dragAccum <= -_pxPerStep) {
       _dragAccum += _pxPerStep;
-      final next = (widget.index + 1).clamp(0, widget.count - 1);
-      if (next != widget.index) {
-        HapticFeedback.selectionClick();
-        widget.onChanged(next);
-      }
+      if (widget.onStep(1)) HapticFeedback.selectionClick();
     }
   }
 

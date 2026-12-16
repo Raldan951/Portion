@@ -50,6 +50,20 @@ class BookmarksNotifier extends Notifier<List<BibleBookmark?>> {
   }
 }
 
+// Where the user last was in Open Bible, so it reopens there after a restart.
+// ponytail: this device only; add ICloudService.kvSet if it should sync.
+const _kLastBrowseKey = 'open_bible_last';
+
+Future<void> saveLastBrowse(BibleBookmark pos) async {
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setString(_kLastBrowseKey, pos.encode());
+}
+
+Future<BibleBookmark?> loadLastBrowse() async {
+  final prefs = await SharedPreferences.getInstance();
+  return BibleBookmark.decode(prefs.getString(_kLastBrowseKey));
+}
+
 final bookmarksProvider =
     NotifierProvider<BookmarksNotifier, List<BibleBookmark?>>(
   BookmarksNotifier.new,
